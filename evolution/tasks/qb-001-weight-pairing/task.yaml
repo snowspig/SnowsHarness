@@ -1,0 +1,10 @@
+id: qb-001
+domain: quant
+repo: D:/Quant/Quantbox
+pre_commit: 9ee8b1a0^
+fix_commit: 9ee8b1a0
+verify_cmd: C:/Users/Tao/miniconda3/python.exe -m pytest tests/unit/repair/test_diffs.py -q
+timeout_s: 900
+max_cost_usd: 5.0
+verify_files:
+  - tests/unit/repair/test_diffs.py

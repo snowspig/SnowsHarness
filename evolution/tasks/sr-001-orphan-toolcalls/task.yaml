@@ -1,0 +1,10 @@
+id: sr-001
+domain: snowsrouter
+repo: D:/Quant/SnowsHarness/references/SnowsRouter
+pre_commit: 4cb5425^
+fix_commit: 4cb5425
+verify_cmd: C:/Users/Tao/miniconda3/python.exe -m pytest tests/test_completions.py -q
+timeout_s: 600
+max_cost_usd: 5.0
+verify_files:
+  - tests/test_completions.py

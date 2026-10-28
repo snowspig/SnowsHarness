@@ -1,0 +1,12 @@
+# Copy this directory to evolution/tasks/<domain>-<nnn>-<slug>/ and fill in.
+# task.md states SYMPTOMS ONLY — no fix hints, no implementation pointers.
+id: <domain>-<nnn>
+domain: <snowsrouter|harness|quant>
+repo: <absolute path to the task's target repo>
+pre_commit: <commit-ish of the broken state>
+fix_commit: <commit that fixed it>
+verify_cmd: <command run inside the worktree; exit 0 = pass>
+timeout_s: 600
+max_cost_usd: 5.0
+verify_files:            # test files extracted from fix_commit at scoring time
+  - tests/example.py

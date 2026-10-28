@@ -1,0 +1,10 @@
+id: sh-001
+domain: harness
+repo: D:/Quant/SnowsHarness
+pre_commit: fc48325^
+fix_commit: cd6ced8
+verify_cmd: npm test
+timeout_s: 600
+max_cost_usd: 5.0
+verify_files:
+  - tests/hooks/output-size-warning.test.mjs

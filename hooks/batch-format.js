@@ -1,13 +1,17 @@
 /**
  * Batch Format Hook (Stop)
  *
- * Collects all files written/edited during the session (tracked via temp file)
- * and batch-runs prettier/ruff format once at session end.
+ * Collects all files written/edited during the session (tracked via
+ * session-scoped temp file by track-written-files.js) and batch-runs
+ * prettier/ruff format once at session end.
  *
- * Does NOT run after every Edit — that's post-write-verify.js's job.
+ * Gates — a file is formatted only if BOTH hold:
+ *   1. it lies inside the current project directory
+ *   2. that project actually has a formatter configured
+ * This prevents formatting files belonging to other projects/repos.
  *
- * Remove when: post-write-verify.js handles formatting adequately,
- * or formatting is fully automated by the editor.
+ * Formatter commands are env-overridable (SNOWS_PRETTIER_CMD /
+ * SNOWS_RUFF_CMD) so tests can inject fakes without npx.
  */
 
 const fs = require("fs");
@@ -15,33 +19,74 @@ const os = require("os");
 const path = require("path");
 const { execSync } = require("child_process");
 
-const TRACKER_FILE = path.join(os.tmpdir(), "claude-written-files.json");
+const PRETTIER_CMD = process.env.SNOWS_PRETTIER_CMD || "npx --no-install prettier --write";
+const RUFF_CMD = process.env.SNOWS_RUFF_CMD || "ruff format";
 
-function getWrittenFiles() {
+const PRETTIER_EXTS = [".js", ".jsx", ".ts", ".tsx", ".json", ".css", ".scss", ".html", ".md"];
+const RUFF_EXTS = [".py"];
+
+// Session id: stdin field, then env fallback, then shared "default".
+function getSessionId(input) {
+  return String(input?.session_id || process.env.CLAUDE_CODE_SESSION_ID || "default")
+    .replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+const trackerFileFor = (sid) => path.join(os.tmpdir(), `claude-written-${sid}.json`);
+
+function getWrittenFiles(sid) {
   try {
-    return JSON.parse(fs.readFileSync(TRACKER_FILE, "utf8"));
+    return JSON.parse(fs.readFileSync(trackerFileFor(sid), "utf8"));
   } catch {
     return [];
   }
 }
 
-function clearTracker() {
-  try { fs.unlinkSync(TRACKER_FILE); } catch { /* ignore */ }
+function clearTracker(sid) {
+  try { fs.unlinkSync(trackerFileFor(sid)); } catch { /* ignore */ }
 }
 
-function formatFile(filePath) {
+// Gate 1: file must be inside the current project.
+function inProject(filePath, projectDir) {
+  const rel = path.relative(projectDir, filePath);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+// Gate 2: project must actually have a formatter configured.
+function hasPrettierConfig(projectDir) {
+  const names = [".prettierrc", ".prettierrc.json", ".prettierrc.yml", ".prettierrc.yaml",
+    "prettier.config.js", "prettier.config.cjs", "prettier.config.mjs"];
+  if (names.some((n) => fs.existsSync(path.join(projectDir, n)))) return true;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, "package.json"), "utf8"));
+    return Boolean(pkg.prettier || pkg.devDependencies?.prettier || pkg.dependencies?.prettier);
+  } catch { return false; }
+}
+
+function hasRuffConfig(projectDir) {
+  for (const n of ["ruff.toml", ".ruff.toml", "pyproject.toml"]) {
+    const p = path.join(projectDir, n);
+    if (fs.existsSync(p) && (n !== "pyproject.toml" ||
+        fs.readFileSync(p, "utf8").includes("[tool.ruff]"))) return true;
+  }
+  return false;
+}
+
+function formatFile(filePath, projectDir) {
   const ext = path.extname(filePath).toLowerCase();
   const absPath = path.resolve(filePath);
 
+  if (!inProject(absPath, projectDir)) return "outside";
   if (!fs.existsSync(absPath)) return null;
 
   try {
-    if ([".js", ".jsx", ".ts", ".tsx", ".json", ".css", ".scss", ".html", ".md"].includes(ext)) {
-      execSync(`npx prettier --write "${absPath}"`, { timeout: 10000, stdio: "pipe" });
+    if (PRETTIER_EXTS.includes(ext)) {
+      if (!hasPrettierConfig(projectDir)) return "no-config";
+      execSync(`${PRETTIER_CMD} "${absPath}"`, { timeout: 10000, stdio: "pipe" });
       return "prettier";
     }
-    if ([".py"].includes(ext)) {
-      execSync(`ruff format "${absPath}"`, { timeout: 10000, stdio: "pipe" });
+    if (RUFF_EXTS.includes(ext)) {
+      if (!hasRuffConfig(projectDir)) return "no-config";
+      execSync(`${RUFF_CMD} "${absPath}"`, { timeout: 10000, stdio: "pipe" });
       return "ruff";
     }
   } catch {
@@ -51,13 +96,22 @@ function formatFile(filePath) {
 }
 
 function main() {
-  const files = getWrittenFiles();
+  let input = "";
+  try { input = fs.readFileSync(0, "utf8"); } catch { return; }
+
+  let stopInput = {};
+  try { stopInput = JSON.parse(input); } catch { /* proceed with env fallback */ }
+
+  const sid = getSessionId(stopInput);
+  const projectDir = process.env.SNOWS_PROJECT_DIR || process.cwd();
+
+  const files = getWrittenFiles(sid);
   if (files.length === 0) return;
 
   const results = { prettier: 0, ruff: 0, skipped: 0, errors: 0 };
 
   for (const filePath of files) {
-    const result = formatFile(filePath);
+    const result = formatFile(filePath, projectDir);
     if (result === "prettier") results.prettier++;
     else if (result === "ruff") results.ruff++;
     else if (result === "error") results.errors++;
@@ -72,7 +126,7 @@ function main() {
     console.error(`[BATCH FORMAT] ${results.errors} files had formatting errors`);
   }
 
-  clearTracker();
+  clearTracker(sid);
 }
 
 main();

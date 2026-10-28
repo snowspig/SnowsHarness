@@ -11,13 +11,13 @@ const tool = (response) => ({
 test("warns when string response exceeds threshold", () => {
   const r = runHook("hooks/output-size-warning.js", tool("x".repeat(11000)));
   assert.equal(r.exitCode, 0);
-  assert.match(r.stderr, /output-size-warning/i);
+  assert.match(r.stderr, /OUTPUT SIZE WARNING/);
 });
 
 test("warns on content-block response (Claude Code shape)", () => {
   const r = runHook("hooks/output-size-warning.js",
     tool({ content: [{ type: "text", text: "y".repeat(11000) }] }));
-  assert.match(r.stderr, /output-size-warning/i);
+  assert.match(r.stderr, /OUTPUT SIZE WARNING/);
 });
 
 test("silent for small outputs", () => {

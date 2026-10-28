@@ -11,6 +11,14 @@
  * - External network requests to unknown hosts
  *
  * This hook does NOT block operations — it only warns.
+ *
+ * Matching rules:
+ * - Dangerous commands use anchored regexes (word boundaries), not
+ *   substrings, so "grep 'reset --hard'" never trips a git warning.
+ * - Sensitive-file patterns match the FILENAME SHAPE (basename), so
+ *   tokenizer.py does not look like a credential token.
+ * - curl/wget URLs are extracted for real (flags skipped), not taken
+ *   as "the first token after the command".
  */
 
 const fs = require("fs");
@@ -18,35 +26,31 @@ const path = require("path");
 
 // Policy configuration — could be moved to a separate policies.json file
 const POLICY = {
-  dangerous_commands: [
-    "rm -rf",
-    "rm -r",
-    "del /q",
-    "taskkill /f",
-    "taskkill /f /im",
-    "docker rm",
-    "docker rmi",
-    "docker-compose down -v",
-    "docker compose down -v",
-    "git clean -fd",
-    "git reset --hard",
+  // Destructive commands, anchored with word boundaries.
+  dangerous_command_res: [
+    /\brm\s+-[a-z]*r[a-z]*f\b/i, // rm -rf
+    /\brm\s+-[a-z]*f[a-z]*r\b/i, // rm -fr
+    /\brm\s+-r\b/i, // recursive without -f is still risky
+    /\bdel\s+\/[sq]\b/i,
+    /\btaskkill\s+\/f\b/i,
+    /\bdocker\s+(rm|rmi)\b/i,
+    /\bdocker\s+container\s+rm\b/i,
+    /\bdocker(-compose|\s+compose)\s+down\s+-v\b/i,
+    /\bgit\s+clean\s+-[a-z]*f/i,
   ],
-  sensitive_patterns: [
-    /\.env$/i,
-    /credentials/i,
-    /private.*key/i,
-    /\.pem$/i,
-    /\.key$/i,
-    /secret/i,
-    /password/i,
-    /token/i,
+  // Risky git operations, anchored.
+  risky_git_res: [
+    /\bgit\s+push\s+(--force\b|-f\b|--force-with-lease\b)/i,
+    /\bgit\s+reset\s+--hard\b/i,
+    /\bgit\s+rebase\b/i,
   ],
-  risky_git_ops: [
-    "git push --force",
-    "git push -f",
-    "git push --force-with-lease",
-    "git reset --hard",
-    "git rebase",
+  // Sensitive files: pattern must match the FILENAME SHAPE (stem or
+  // extension), not appear anywhere in the path.
+  sensitive_file_res: [
+    /^\.env(\..+)?$/i,
+    /\.(pem|key|p12|pfx|token|secret|credentials?)$/i,
+    /^id_(rsa|ed25519|ecdsa)/i,
+    /^(credentials?|secrets?|tokens?|password|api_?key)(\.|$)/i,
   ],
   // Allowlisted domains — warnings shown for non-allowlisted
   allowed_domains: [
@@ -63,79 +67,77 @@ const POLICY = {
   ],
 };
 
+// Extract real URLs: anything with a scheme, plus bare curl/wget targets
+// after skipping flags.
+function extractUrls(command) {
+  const urls = [];
+  const schemeRe = /https?:\/\/[^\s'"`]+/g;
+  let m;
+  while ((m = schemeRe.exec(command)) !== null) urls.push(m[0]);
+  const bare = command.match(
+    /\b(?:curl|wget)\s+(?:-{1,2}[\w-]+\s+)*["']?([a-z0-9][\w.-]*\.[a-z]{2,}(?::\d+)?(?:\/[^\s'"`]*)?)["']?/i,
+  );
+  if (bare) urls.push(bare[1]);
+  return urls;
+}
+
 function extractDomain(url) {
   try {
-    // Handle URLs with or without protocol
     let cleaned = url;
-    if (!cleaned.match(/^https?:\/\//i)) {
-      cleaned = "https://" + cleaned;
-    }
-    const urlObj = new URL(cleaned);
-    return urlObj.hostname;
+    if (!cleaned.match(/^https?:\/\//i)) cleaned = "https://" + cleaned;
+    return new URL(cleaned).hostname;
   } catch {
     return null;
   }
 }
 
-function isSensitiveFile(filePath) {
+// Filename-shape sensitive check — warns regardless of content size,
+// because a file NAMED .env or id_rsa is inherently sensitive.
+function hasSensitiveFilename(filePath) {
   const basename = path.basename(filePath);
-  const dirname = path.basename(path.dirname(filePath));
+  return POLICY.sensitive_file_res.some((re) => re.test(basename));
+}
 
-  // Check filename patterns
-  for (const pattern of POLICY.sensitive_patterns) {
-    if (pattern.test(basename) || pattern.test(dirname)) {
-      return { sensitive: true, reason: `Matches sensitive pattern: ${pattern.source}` };
-    }
-  }
-
-  // Check full path for common sensitive locations
+// Directory-location check (/.claude/, credentials/, secrets/) — only
+// substantial content is worth warning about; templates are fine.
+function inSensitiveDirectory(filePath, content) {
   const normalizedPath = filePath.toLowerCase().replace(/\\/g, "/");
-  if (
-    normalizedPath.includes("/.claude/") ||
+  const looksLikeData = content && content.length > 50 &&
+    !content.includes("YOUR_") && !content.includes("example");
+  if (!looksLikeData) return false;
+  return normalizedPath.includes("/.claude/") ||
     normalizedPath.includes("credentials") ||
-    normalizedPath.includes("secrets")
-  ) {
-    return { sensitive: true, reason: "In sensitive directory location" };
-  }
-
-  return { sensitive: false };
+    normalizedPath.includes("secrets");
 }
 
 function checkBashCommand(command) {
   const warnings = [];
   const trimmed = command.trim();
 
-  // Check for dangerous commands
-  for (const dangerous of POLICY.dangerous_commands) {
-    if (trimmed.includes(dangerous)) {
+  for (const re of POLICY.dangerous_command_res) {
+    if (re.test(trimmed)) {
       warnings.push({
         type: "dangerous_command",
-        message: `Destructive command detected: "${dangerous}"`,
+        message: `Destructive command detected: ${re.source}`,
         risk: "HIGH",
       });
+      break;
     }
   }
 
-  // Check for network requests to unknown domains
-  const curlMatch = trimmed.match(/curl\s+['"]?([^'"`\s]+)/i);
-  const wgetMatch = trimmed.match(/wget\s+['"]?([^'"`\s]+)/i);
-  const urlMatch = curlMatch || wgetMatch;
-
-  if (urlMatch) {
-    const domain = extractDomain(urlMatch[1]);
-    if (domain) {
-      const isAllowed = POLICY.allowed_domains.some((allowed) =>
-        domain === allowed || domain.endsWith(`.${allowed}`)
-      );
-
-      if (!isAllowed) {
-        warnings.push({
-          type: "unknown_host",
-          message: `Network request to unknown domain: ${domain}`,
-          risk: "MEDIUM",
-          domain,
-        });
-      }
+  for (const url of extractUrls(trimmed)) {
+    const domain = extractDomain(url);
+    if (!domain) continue; // unparseable — don't guess
+    const isAllowed = POLICY.allowed_domains.some((allowed) =>
+      domain === allowed || domain.endsWith(`.${allowed}`),
+    );
+    if (!isAllowed) {
+      warnings.push({
+        type: "unknown_host",
+        message: `Network request to unknown domain: ${domain}`,
+        risk: "MEDIUM",
+        domain,
+      });
     }
   }
 
@@ -144,38 +146,37 @@ function checkBashCommand(command) {
 
 function checkGitOperation(command) {
   const warnings = [];
-  const trimmed = command.trim();
-
-  for (const risky of POLICY.risky_git_ops) {
-    if (trimmed.includes(risky)) {
+  for (const re of POLICY.risky_git_res) {
+    if (re.test(command.trim())) {
       warnings.push({
         type: "risky_git",
-        message: `Risky git operation: "${risky}"`,
+        message: `Risky git operation: ${re.source}`,
         risk: "HIGH",
       });
+      break;
     }
   }
-
   return warnings;
 }
 
 function checkWriteOperation(filePath, content) {
-  const warnings = [];
-
-  const sensitiveCheck = isSensitiveFile(filePath);
-  if (sensitiveCheck.sensitive) {
-    // Only warn if content looks like actual data (not empty or template)
-    if (content && content.length > 50 && !content.includes("YOUR_") && !content.includes("example")) {
-      warnings.push({
-        type: "sensitive_file",
-        message: `Writing to sensitive file: ${path.basename(filePath)}`,
-        reason: sensitiveCheck.reason,
-        risk: "HIGH",
-      });
-    }
+  if (hasSensitiveFilename(filePath)) {
+    return [{
+      type: "sensitive_file",
+      message: `Writing to sensitive file: ${path.basename(filePath)}`,
+      reason: "filename matches credential/secret shape",
+      risk: "HIGH",
+    }];
   }
-
-  return warnings;
+  if (inSensitiveDirectory(filePath, content)) {
+    return [{
+      type: "sensitive_file",
+      message: `Writing to sensitive file: ${path.basename(filePath)}`,
+      reason: "in sensitive directory location",
+      risk: "HIGH",
+    }];
+  }
+  return [];
 }
 
 function checkFileOrganization(toolInput) {
@@ -192,12 +193,10 @@ function checkFileOrganization(toolInput) {
 
   if (!filePath) return;
 
-  const path = require("path");
   const basename = path.basename(filePath);
   const dirname = path.dirname(filePath);
 
   const isRootLevel = dirname === "." || dirname === process.cwd() || filePath === basename;
-
   if (!isRootLevel) return;
 
   const suspiciousPatterns = [
@@ -217,7 +216,6 @@ function checkFileOrganization(toolInput) {
 }
 
 function main() {
-  // Read input from stdin
   let input = "";
   try {
     input = fs.readFileSync(0, "utf8");
@@ -235,43 +233,37 @@ function main() {
   const toolName = toolInput.tool_name;
   const warnings = [];
 
-  // Check based on tool type
   if (toolName === "Bash") {
     const command = toolInput.tool_input?.command || "";
     warnings.push(...checkBashCommand(command));
-
-    // Also check git operations via Bash
     if (command.trim().startsWith("git ")) {
       warnings.push(...checkGitOperation(command));
     }
   } else if (toolName === "Write") {
-    const filePath = toolInput.tool_input?.file_path || "";
-    const content = toolInput.tool_input?.content || "";
-    warnings.push(...checkWriteOperation(filePath, content));
+    warnings.push(...checkWriteOperation(
+      toolInput.tool_input?.file_path || "",
+      toolInput.tool_input?.content || "",
+    ));
   } else if (toolName === "Edit") {
-    const filePath = toolInput.tool_input?.file_path || "";
-    // Edit has new_string, not full content
-    warnings.push(...checkWriteOperation(filePath, "x"));
+    warnings.push(...checkWriteOperation(
+      toolInput.tool_input?.file_path || "",
+      toolInput.tool_input?.new_string || "",
+    ));
   }
 
   checkFileOrganization(toolInput);
 
-  // Output warnings
   if (warnings.length > 0) {
     console.error("\n=== ACTION GUARD WARNING ===");
-
     for (const warning of warnings) {
       console.error(`\n[${warning.risk} RISK] ${warning.type.toUpperCase()}`);
       console.error(`  ${warning.message}`);
-      if (warning.reason) {
-        console.error(`  Reason: ${warning.reason}`);
-      }
+      if (warning.reason) console.error(`  Reason: ${warning.reason}`);
       if (warning.domain) {
         console.error(`  Domain: ${warning.domain}`);
-        console.error(`  Add to policies.allowed_domains if this is safe`);
+        console.error("  Add to policies.allowed_domains if this is safe");
       }
     }
-
     console.error("\nIf this is intentional, you may proceed.");
     console.error("===========================\n");
   }

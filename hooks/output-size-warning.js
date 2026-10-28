@@ -38,6 +38,21 @@ function getSuggestion(toolName, input) {
   }
 }
 
+// Normalize tool_response: Claude Code sends a string for most tools,
+// or { content: [{ type: "text", text }] } blocks for others.
+function extractOutputText(toolResponse) {
+  if (toolResponse == null) return "";
+  if (typeof toolResponse === "string") return toolResponse;
+  if (Array.isArray(toolResponse.content)) {
+    return toolResponse.content
+      .filter((b) => typeof b?.text === "string")
+      .map((b) => b.text)
+      .join("\n");
+  }
+  if (typeof toolResponse.content === "string") return toolResponse.content;
+  return "";
+}
+
 function main() {
   // Read input from stdin
   let input = "";
@@ -58,8 +73,9 @@ function main() {
   const relevantTools = ["Read", "Grep", "Bash", "Glob"];
   if (!relevantTools.includes(toolInput.tool_name)) return;
 
-  // Extract output from tool result
-  const output = toolInput.tool_output || "";
+  // Extract output from tool result — Claude Code sends tool_response as a
+  // string for most tools, or { content: [{ type: "text", text }] } blocks.
+  const output = extractOutputText(toolInput.tool_response);
   if (!output) return;
 
   const charCount = output.length;

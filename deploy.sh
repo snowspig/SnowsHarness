@@ -117,57 +117,50 @@ for name in hooks rules commands agents; do
   done < <(find "$src_dir" -name "$filter" -type f -print0)
 done
 
-# Merge settings.json hooks
+# Test gate: refuse to deploy a broken harness
+if [[ -f "$SCRIPT_DIR/package.json" ]]; then
+  log_status "Running hook tests before deploy..."
+  if $DRY_RUN; then
+    log_status "Would run: npm test"
+  else
+    npm test || { log_fail "Tests failed - deploy aborted."; exit 1; }
+  fi
+fi
+
+# Merge settings.json (deep merge via shared Node script — same code path as
+# deploy.ps1, so both platforms produce identical results).
 TEMPLATE_FILE="$SCRIPT_DIR/settings.template.json"
 if [[ -f "$TEMPLATE_FILE" ]]; then
   log_status "Merging hook registrations into settings.json..."
 
   if $DRY_RUN; then
-    log_status "Would merge hooks from template"
+    log_status "Would deep-merge template hooks/env/permissions into $SETTINGS_FILE"
   else
     if [[ ! -f "$SETTINGS_FILE" ]]; then
       cp "$TEMPLATE_FILE" "$SETTINGS_FILE"
       log_ok "Created settings.json from template"
-    else
-      # Determine POWERSHELL_TOOL value based on platform
-      if [[ "$(uname -s)" == "Linux" || "$(uname -s)" == "Darwin" ]]; then
-        PSHELL_VAL="0"
-      else
-        PSHELL_VAL="1"
-      fi
-
-      # Merge hooks using jq: add new events/matchers from template,
-      # preserve all existing settings (env, permissions, plugins).
-      tmp_file=$(mktemp)
-      jq --arg pshell "$PSHELL_VAL" '
-        . as $existing |
-        (input) as $template |
-        # Merge hooks
-        .hooks = (($existing.hooks // {}) |
-          reduce ($template.hooks | keys[]) as $event (
-            .;
-            .[$event] = (($existing.hooks[$event] // []) +
-              [$template.hooks[$event][] |
-                select(.matcher as $m |
-                  ($existing.hooks[$event] // []) |
-                  all(.matcher != $m)
-                )
-              ]
-            )
-          )
-        ) |
-        # Merge mcpServers (additive only)
-        .mcpServers = (($existing.mcpServers // {}) + ($template.mcpServers // {})) |
-        # Merge permissions.allow (additive)
-        .permissions.allow = (($existing.permissions.allow // []) + [
-          $template.permissions.allow[] |
-          select(. as $p | ($existing.permissions.allow // []) | index($p) | not)
-        ]) |
-        .env.CLAUDE_CODE_USE_POWERSHELL_TOOL = $pshell
-      ' "$SETTINGS_FILE" "$TEMPLATE_FILE" > "$tmp_file" && mv "$tmp_file" "$SETTINGS_FILE"
-
-      log_ok "settings.json hooks merged"
     fi
+    if [[ "$(uname -s)" == "Linux" || "$(uname -s)" == "Darwin" ]]; then
+      PSHELL_VAL="0"
+    else
+      PSHELL_VAL="1"
+    fi
+
+    node "$SCRIPT_DIR/scripts/merge-settings.mjs" \
+      "$SETTINGS_FILE" "$TEMPLATE_FILE" "$SETTINGS_FILE" "--pshell=$PSHELL_VAL"
+
+    log_ok "settings.json deep-merged (env/permissions/mcp preserved, hooks at command level)"
+  fi
+fi
+
+# Orphan report: deployed hook files that no longer exist in the repo
+if [[ -d "$SCRIPT_DIR/hooks" && -d "$CLAUDE_DIR/hooks" ]]; then
+  ORPHANS=$(comm -23 \
+    <(find "$CLAUDE_DIR/hooks" -name '*.js' -type f -exec basename {} \; | sort -u) \
+    <(find "$SCRIPT_DIR/hooks" -name '*.js' -type f -exec basename {} \; | sort -u))
+  if [[ -n "$ORPHANS" ]]; then
+    log_warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused):"
+    echo "$ORPHANS" | sed 's/^/    /'
   fi
 fi
 

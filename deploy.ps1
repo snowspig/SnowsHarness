@@ -118,85 +118,53 @@ foreach ($comp in $Components) {
     }
 }
 
-# --- Merge settings.json hooks ---
+# --- Test gate: refuse to deploy a broken harness ---
+if (Test-Path (Join-Path $RepoRoot "package.json") -PathType Leaf) {
+    Write-Status "Running hook tests before deploy..."
+    if ($DryRun) {
+        Write-Status "Would run: npm test"
+    } else {
+        npm test
+        if ($LASTEXITCODE -ne 0) {
+            Write-Fail "Tests failed - deploy aborted. Fix or update tests first."
+            exit 1
+        }
+    }
+}
+
+# --- Merge settings.json (deep merge via shared Node script) ---
 $TemplateSettings = Join-Path $RepoRoot "settings.template.json"
 if (Test-Path $TemplateSettings) {
     Write-Status "Merging hook registrations into settings.json..."
 
     if ($DryRun) {
-        Write-Status "Would merge hooks from template"
+        Write-Status "Would deep-merge template hooks/env/permissions into $SettingsFile"
     } else {
-        # Read existing settings
-        $settings = Get-Content $SettingsFile -Raw | ConvertFrom-Json
-        $template = Get-Content $TemplateSettings -Raw | ConvertFrom-Json
-
-        # Merge hooks section
-        if (-not $settings.hooks) {
-            $settings | Add-Member -NotePropertyName "hooks" -NotePropertyValue $template.hooks
-        } else {
-            foreach ($prop in $template.hooks.PSObject.Properties) {
-                $eventName = $prop.Name
-                $templateHooks = $prop.Value
-
-                if (-not $settings.hooks.PSObject.Properties.Name.Contains($eventName)) {
-                    # New event — add it
-                    $settings.hooks | Add-Member -NotePropertyName $eventName -NotePropertyValue $templateHooks
-                    Write-Ok "Added event: $eventName"
-                } else {
-                    # Merge hook entries for existing event
-                    $existingHooks = $settings.hooks.$eventName
-                    foreach ($entry in $templateHooks) {
-                        $matcher = $entry.matcher
-                        $existingMatch = $existingHooks | Where-Object { $_.matcher -eq $matcher }
-
-                        if (-not $existingMatch) {
-                            # New matcher — add it
-                            $existingHooks += $entry
-                            $settings.hooks.$eventName = $existingHooks
-                            Write-Ok "Added matcher '$matcher' to $eventName"
-                        }
-                    }
-                }
-            }
+        if (-not (Test-Path $SettingsFile)) {
+            # First install on this machine: start from the template.
+            Copy-Item $TemplateSettings -Destination $SettingsFile
+            Write-Warn "Created $SettingsFile from template - fill in env values!"
         }
-
-        # Merge mcpServers section
-        if ($template.mcpServers) {
-            if (-not $settings.mcpServers) {
-                $settings | Add-Member -NotePropertyName "mcpServers" -NotePropertyValue $template.mcpServers
-                Write-Ok "Added mcpServers section"
-            } else {
-                foreach ($prop in $template.mcpServers.PSObject.Properties) {
-                    if (-not $settings.mcpServers.PSObject.Properties.Name.Contains($prop.Name)) {
-                        $settings.mcpServers | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value
-                        Write-Ok "Added MCP server: $($prop.Name)"
-                    }
-                }
-            }
+        $Merger = Join-Path $RepoRoot "scripts/merge-settings.mjs"
+        $Pshell = if ($env:OS -eq "Windows_NT") { "1" } else { "0" }
+        node $Merger $SettingsFile $TemplateSettings $SettingsFile "--pshell=$Pshell"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Fail "Settings merge failed - aborting."
+            exit 1
         }
+        Write-Ok "Settings deep-merged (env/permissions/mcp preserved, hooks at command level)"
+    }
+}
 
-        # Merge new permissions
-        if ($template.permissions -and $template.permissions.allow) {
-            if (-not $settings.permissions) {
-                $settings | Add-Member -NotePropertyName "permissions" -NotePropertyValue $template.permissions
-            } elseif (-not $settings.permissions.allow) {
-                $settings.permissions | Add-Member -NotePropertyName "allow" -NotePropertyValue $template.permissions.allow
-            } else {
-                $existingAllow = $settings.permissions.allow
-                foreach ($perm in $template.permissions.allow) {
-                    if ($existingAllow -notcontains $perm) {
-                        $existingAllow += $perm
-                        Write-Ok "Added permission: $perm"
-                    }
-                }
-                $settings.permissions.allow = $existingAllow
-            }
-        }
-
-        # Write back (UTF8 without BOM)
-        $jsonOutput = $settings | ConvertTo-Json -Depth 10
-        [System.IO.File]::WriteAllText($SettingsFile, $jsonOutput, [System.Text.UTF8Encoding]::new($false))
-        Write-Ok "settings.json hooks merged"
+# --- Orphan report: deployed hook files that no longer exist in the repo ---
+$RepoHookDir = Join-Path $RepoRoot "hooks"
+if ((Test-Path $RepoHookDir) -and (Test-Path (Join-Path $ClaudeDir "hooks"))) {
+    $repoHookNames = (Get-ChildItem $RepoHookDir -Recurse -File -Filter "*.js").Name
+    $orphans = Get-ChildItem (Join-Path $ClaudeDir "hooks") -Recurse -File -Filter "*.js" |
+        Where-Object { $repoHookNames -notcontains $_.Name }
+    if ($orphans) {
+        Write-Warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused):"
+        $orphans | ForEach-Object { Write-Host "    $($_.Name)" -ForegroundColor Yellow }
     }
 }
 

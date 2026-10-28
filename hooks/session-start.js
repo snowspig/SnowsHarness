@@ -659,7 +659,9 @@ async function main() {
   const withBudget = (promise) =>
     Promise.race([
       promise,
-      new Promise((resolve) => setTimeout(() => resolve(null), HEALTH_BUDGET_MS)),
+      new Promise((resolve) =>
+        setTimeout(() => resolve(null), HEALTH_BUDGET_MS),
+      ),
     ]);
 
   let snowsrouter = null;
@@ -684,7 +686,9 @@ async function main() {
   if (!checksEnabled) {
     lines.push("  SnowsRouter: checks skipped (SNOWS_HEALTH_CHECKS=0)");
   } else {
-    lines.push(`  SnowsRouter: ${routerUp ? "OK" : `unreachable - ${ROUTER_URL}`}`);
+    lines.push(
+      `  SnowsRouter: ${routerUp ? "OK" : `unreachable - ${ROUTER_URL}`}`,
+    );
   }
 
   if (vllm?.data?.length > 0) {

@@ -17,11 +17,13 @@ const CALL_THRESHOLD = Number(process.env.SNOWS_COMPACT_THRESHOLD) || 80;
 
 // Session id: stdin field, then env fallback, then shared "default".
 function getSessionId(input) {
-  return String(input?.session_id || process.env.CLAUDE_CODE_SESSION_ID || "default")
-    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  return String(
+    input?.session_id || process.env.CLAUDE_CODE_SESSION_ID || "default",
+  ).replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-const counterFileFor = (sid) => path.join(os.tmpdir(), `claude-tool-counter-${sid}.json`);
+const counterFileFor = (sid) =>
+  path.join(os.tmpdir(), `claude-tool-counter-${sid}.json`);
 
 function readCounter(sid) {
   try {
@@ -41,10 +43,18 @@ function writeCounter(sid, data) {
 
 function main() {
   let input = "";
-  try { input = fs.readFileSync(0, "utf8"); } catch { return; }
+  try {
+    input = fs.readFileSync(0, "utf8");
+  } catch {
+    return;
+  }
 
   let toolInput;
-  try { toolInput = JSON.parse(input); } catch { return; }
+  try {
+    toolInput = JSON.parse(input);
+  } catch {
+    return;
+  }
 
   const sid = getSessionId(toolInput);
   const counter = readCounter(sid);
@@ -54,8 +64,12 @@ function main() {
   if (counter.count >= CALL_THRESHOLD && !counter.suggested) {
     counter.suggested = true;
     writeCounter(sid, counter);
-    console.error(`\n[COMPACT SUGGESTION] ${counter.count} tool calls in this session.`);
-    console.error("Consider running /compact at the next natural break (after commit, test pass, etc.).");
+    console.error(
+      `\n[COMPACT SUGGESTION] ${counter.count} tool calls in this session.`,
+    );
+    console.error(
+      "Consider running /compact at the next natural break (after commit, test pass, etc.).",
+    );
     console.error("This will free context window space for continued work.\n");
     return;
   }

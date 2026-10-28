@@ -179,7 +179,8 @@ const loadGitignoreDirs = (projectDir) => {
     const raw = fs.readFileSync(path.join(projectDir, ".gitignore"), "utf8");
     for (const line of raw.split("\n")) {
       const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("!")) continue;
+      if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("!"))
+        continue;
       if (trimmed.includes("*") || trimmed.includes("[")) continue;
       if (trimmed.includes("/")) {
         // "references/" or "/references" — take the leading segment only

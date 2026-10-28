@@ -113,15 +113,6 @@
             "command": "node ~/.claude/hooks/config-protection.js"
           }
         ]
-      },
-      {
-        "matcher": "Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/change-safety.js"
-          }
-        ]
       }
     ],
     "PostToolUse": [
@@ -186,17 +177,6 @@
         ]
       }
     ],
-    "PreCompact": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/memory-emergency-save.js"
-          }
-        ]
-      }
-    ],
     "SessionEnd": [
       {
         "matcher": "",
@@ -204,10 +184,6 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/session-end.js"
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/session-learner.js"
           }
         ]
       }

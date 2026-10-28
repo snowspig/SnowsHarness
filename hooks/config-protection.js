@@ -51,10 +51,18 @@ function isBlocked(filePath) {
 
 function main() {
   let input = "";
-  try { input = fs.readFileSync(0, "utf8"); } catch { return; }
+  try {
+    input = fs.readFileSync(0, "utf8");
+  } catch {
+    return;
+  }
 
   let toolInput;
-  try { toolInput = JSON.parse(input); } catch { return; }
+  try {
+    toolInput = JSON.parse(input);
+  } catch {
+    return;
+  }
 
   if (!["Write", "Edit"].includes(toolInput.tool_name)) return;
 
@@ -66,13 +74,18 @@ function main() {
     // Warn by default — editing a config to add a dependency or a rule is
     // legitimate work. Block only pure deletions, which erase safeguards.
     const isPureDeletion =
-      toolInput.tool_name === "Edit" && !String(toolInput.tool_input?.new_string ?? "").trim();
+      toolInput.tool_name === "Edit" &&
+      !String(toolInput.tool_input?.new_string ?? "").trim();
     console.error(
       `[CONFIG PROTECTION] ${isPureDeletion ? "BLOCKED" : "warning"}: ${basename}`,
     );
-    console.error("Fix the code to satisfy the linter, not the linter to accept the code.");
+    console.error(
+      "Fix the code to satisfy the linter, not the linter to accept the code.",
+    );
     if (isPureDeletion) {
-      console.error("Deleting config content outright is blocked; narrow the edit instead.");
+      console.error(
+        "Deleting config content outright is blocked; narrow the edit instead.",
+      );
       process.exit(2);
     }
   }

@@ -14,18 +14,28 @@ const path = require("path");
 
 // Session id: stdin field, then env fallback, then shared "default".
 function getSessionId(input) {
-  return String(input?.session_id || process.env.CLAUDE_CODE_SESSION_ID || "default")
-    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  return String(
+    input?.session_id || process.env.CLAUDE_CODE_SESSION_ID || "default",
+  ).replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-const trackerFileFor = (sid) => path.join(os.tmpdir(), `claude-written-${sid}.json`);
+const trackerFileFor = (sid) =>
+  path.join(os.tmpdir(), `claude-written-${sid}.json`);
 
 function main() {
   let input = "";
-  try { input = fs.readFileSync(0, "utf8"); } catch { return; }
+  try {
+    input = fs.readFileSync(0, "utf8");
+  } catch {
+    return;
+  }
 
   let toolInput;
-  try { toolInput = JSON.parse(input); } catch { return; }
+  try {
+    toolInput = JSON.parse(input);
+  } catch {
+    return;
+  }
 
   if (!["Write", "Edit"].includes(toolInput.tool_name)) return;
 
@@ -37,7 +47,9 @@ function main() {
   let files = [];
   try {
     files = JSON.parse(fs.readFileSync(trackerFile, "utf8"));
-  } catch { /* first write */ }
+  } catch {
+    /* first write */
+  }
 
   if (!files.includes(filePath)) {
     files.push(filePath);
@@ -45,7 +57,9 @@ function main() {
 
   try {
     fs.writeFileSync(trackerFile, JSON.stringify(files));
-  } catch { /* silently fail */ }
+  } catch {
+    /* silently fail */
+  }
 }
 
 main();

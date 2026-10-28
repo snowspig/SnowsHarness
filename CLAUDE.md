@@ -43,21 +43,18 @@ Global markdown rules loaded into every session. Cover coding style, git workflo
 
 Node.js scripts triggered by Claude Code lifecycle events:
 
-- **PreToolUse**: `action-guard` (warns on destructive ops), `config-protection` (blocks linter config weakening), `change-safety` (prevents stale-context edits)
+- **PreToolUse**: `action-guard` (warns on destructive ops), `config-protection` (warns on linter config weakening; blocks pure deletions only)
 - **PostToolUse**: `secret-detect`, `output-size-warning`, `post-write-verify`, `track-written-files`, `suggest-compact`
 - **SessionStart**: `session-start` (environment status, project detection, L0+L1 memory injection), `project-context`
-- **PreCompact**: `memory-emergency-save` (saves insights before context compression)
-- **Stop**: `batch-format` (runs prettier/ruff on all modified files)
-- **SessionEnd**: `session-end`, `session-learner` (mines debug/decision patterns → Memory Palace)
+- **Stop**: `batch-format` (runs prettier/ruff on modified files, project-gated)
+- **SessionEnd**: `session-end` (telemetry)
 
 Hook data flows:
 
-- `track-written-files` → writes temp file → `batch-format` reads it at Stop time
+- `track-written-files` → writes session-scoped temp file → `batch-format` reads it at Stop time
 - `session-start` → writes `.session-health-cache.json` → `session-end` reads it
 - `session-start` → auto-creates `MEMORY.md` + wing structure in `~/.claude/projects/<project>/memory/`
 - `session-start` → injects L0 (identity.md) and L1 (MEMORY.md active context) into workspace briefing
-- `session-learner` → mines session patterns → writes to `wings/<wing>/facts.md` or `preferences.md`
-- `memory-emergency-save` → scans conversation before compaction → saves unsaved decisions
 
 ### Memory Palace (persistent cross-session memory)
 
@@ -70,7 +67,7 @@ A 4-layer memory system inspired by [MemPalace](https://github.com/MemPalace/mem
 | **L2** | Wing-level facts, events, preferences | `wings/<wing>/*.md` | Keyword-matched at session start |
 | **L3** | Full deep memory | All wing files | On demand via `/memory` |
 
-Wings are topic-organized directories (e.g., `snowsrouter/`, `quant/`, `devops/`) with typed files: `facts.md`, `events.md`, `preferences.md`. The `session-learner` hook auto-populates wings from session patterns; `/memory save` allows manual checkpoints.
+Wings are topic-organized directories (e.g., `snowsrouter/`, `quant/`, `devops/`) with typed files: `facts.md`, `events.md`, `preferences.md`. Memory entries are written manually or via `/memory save`.
 
 ### Commands (on-demand workflows)
 

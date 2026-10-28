@@ -30,16 +30,28 @@ function loadHealthCache() {
 function detectProjectType(projectDir) {
   if (!projectDir) return "unknown";
   const lower = projectDir.toLowerCase().replace(/\\/g, "/");
-  if (/qlib|quant|trading|strategy|xtquant|quantbox/.test(lower)) return "quant";
+  if (/qlib|quant|trading|strategy|xtquant|quantbox/.test(lower))
+    return "quant";
   if (/snowsrouter|ppchat/.test(lower)) return "snowsrouter";
   if (/next|react|vue|tailwind|frontend/.test(lower)) return "frontend";
   if (/api|server|backend/.test(lower)) return "backend";
   return "general";
 }
 
+function resolveSessionId() {
+  // stdin first (Claude Code passes session_id there), then env, then "unknown".
+  try {
+    const fromStdin = JSON.parse(fs.readFileSync(0, "utf8"))?.session_id;
+    if (fromStdin) return String(fromStdin);
+  } catch {
+    /* no stdin — fall through */
+  }
+  return process.env.CLAUDE_CODE_SESSION_ID || "unknown";
+}
+
 function main() {
   const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const sessionId = process.env.CLAUDE_SESSION_ID || "unknown";
+  const sessionId = resolveSessionId();
   const now = new Date().toISOString();
 
   const health = loadHealthCache();
@@ -49,7 +61,9 @@ function main() {
   const legacy = { timestamp: now, project, session_id: sessionId };
   try {
     fs.appendFileSync(LEGACY_LOG, JSON.stringify(legacy) + "\n", "utf8");
-  } catch { /* silent */ }
+  } catch {
+    /* silent */
+  }
 
   // Structured telemetry
   const telemetry = {
@@ -64,7 +78,9 @@ function main() {
 
   try {
     fs.appendFileSync(TELEMETRY_LOG, JSON.stringify(telemetry) + "\n", "utf8");
-  } catch { /* silent */ }
+  } catch {
+    /* silent */
+  }
 }
 
 main();

@@ -86,7 +86,9 @@ function main() {
 
     console.error("\n=== OUTPUT SIZE WARNING ===");
     console.error(`Tool: ${toolInput.tool_name}`);
-    console.error(`Output size: ${charCount.toLocaleString()} chars, ${lineCount.toLocaleString()} lines`);
+    console.error(
+      `Output size: ${charCount.toLocaleString()} chars, ${lineCount.toLocaleString()} lines`,
+    );
     console.error(`This may waste context window space.`);
     console.error(`Suggestion: ${suggestion}`);
     console.error("===========================\n");

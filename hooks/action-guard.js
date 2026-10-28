@@ -102,12 +102,17 @@ function hasSensitiveFilename(filePath) {
 // substantial content is worth warning about; templates are fine.
 function inSensitiveDirectory(filePath, content) {
   const normalizedPath = filePath.toLowerCase().replace(/\\/g, "/");
-  const looksLikeData = content && content.length > 50 &&
-    !content.includes("YOUR_") && !content.includes("example");
+  const looksLikeData =
+    content &&
+    content.length > 50 &&
+    !content.includes("YOUR_") &&
+    !content.includes("example");
   if (!looksLikeData) return false;
-  return normalizedPath.includes("/.claude/") ||
+  return (
+    normalizedPath.includes("/.claude/") ||
     normalizedPath.includes("credentials") ||
-    normalizedPath.includes("secrets");
+    normalizedPath.includes("secrets")
+  );
 }
 
 function checkBashCommand(command) {
@@ -128,8 +133,8 @@ function checkBashCommand(command) {
   for (const url of extractUrls(trimmed)) {
     const domain = extractDomain(url);
     if (!domain) continue; // unparseable — don't guess
-    const isAllowed = POLICY.allowed_domains.some((allowed) =>
-      domain === allowed || domain.endsWith(`.${allowed}`),
+    const isAllowed = POLICY.allowed_domains.some(
+      (allowed) => domain === allowed || domain.endsWith(`.${allowed}`),
     );
     if (!isAllowed) {
       warnings.push({
@@ -161,20 +166,24 @@ function checkGitOperation(command) {
 
 function checkWriteOperation(filePath, content) {
   if (hasSensitiveFilename(filePath)) {
-    return [{
-      type: "sensitive_file",
-      message: `Writing to sensitive file: ${path.basename(filePath)}`,
-      reason: "filename matches credential/secret shape",
-      risk: "HIGH",
-    }];
+    return [
+      {
+        type: "sensitive_file",
+        message: `Writing to sensitive file: ${path.basename(filePath)}`,
+        reason: "filename matches credential/secret shape",
+        risk: "HIGH",
+      },
+    ];
   }
   if (inSensitiveDirectory(filePath, content)) {
-    return [{
-      type: "sensitive_file",
-      message: `Writing to sensitive file: ${path.basename(filePath)}`,
-      reason: "in sensitive directory location",
-      risk: "HIGH",
-    }];
+    return [
+      {
+        type: "sensitive_file",
+        message: `Writing to sensitive file: ${path.basename(filePath)}`,
+        reason: "in sensitive directory location",
+        risk: "HIGH",
+      },
+    ];
   }
   return [];
 }
@@ -187,7 +196,9 @@ function checkFileOrganization(toolInput) {
     filePath = toolInput.tool_input?.file_path || "";
   } else if (toolInput.tool_name === "Bash") {
     const cmd = toolInput.tool_input?.command || "";
-    const createMatch = cmd.match(/(?:touch|echo\s.*>|New-Item)\s+["']?(\S+)["']?/);
+    const createMatch = cmd.match(
+      /(?:touch|echo\s.*>|New-Item)\s+["']?(\S+)["']?/,
+    );
     if (createMatch) filePath = createMatch[1];
   }
 
@@ -196,7 +207,8 @@ function checkFileOrganization(toolInput) {
   const basename = path.basename(filePath);
   const dirname = path.dirname(filePath);
 
-  const isRootLevel = dirname === "." || dirname === process.cwd() || filePath === basename;
+  const isRootLevel =
+    dirname === "." || dirname === process.cwd() || filePath === basename;
   if (!isRootLevel) return;
 
   const suspiciousPatterns = [
@@ -240,15 +252,19 @@ function main() {
       warnings.push(...checkGitOperation(command));
     }
   } else if (toolName === "Write") {
-    warnings.push(...checkWriteOperation(
-      toolInput.tool_input?.file_path || "",
-      toolInput.tool_input?.content || "",
-    ));
+    warnings.push(
+      ...checkWriteOperation(
+        toolInput.tool_input?.file_path || "",
+        toolInput.tool_input?.content || "",
+      ),
+    );
   } else if (toolName === "Edit") {
-    warnings.push(...checkWriteOperation(
-      toolInput.tool_input?.file_path || "",
-      toolInput.tool_input?.new_string || "",
-    ));
+    warnings.push(
+      ...checkWriteOperation(
+        toolInput.tool_input?.file_path || "",
+        toolInput.tool_input?.new_string || "",
+      ),
+    );
   }
 
   checkFileOrganization(toolInput);

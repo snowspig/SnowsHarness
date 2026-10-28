@@ -9,12 +9,14 @@ SnowsHarness is a **Claude Code configuration harness** — a portable, deployab
 ## Deploying
 
 **Windows (PowerShell):**
+
 ```powershell
 .\deploy.ps1 -DryRun    # Preview what will change
 .\deploy.ps1 -Force     # Deploy without prompts
 ```
 
 **Linux/macOS (Bash):**
+
 ```bash
 ./deploy.sh --dry-run    # Preview what will change
 ./deploy.sh --force      # Deploy without prompts
@@ -30,14 +32,25 @@ Four layers, each with different token costs:
 
 | Layer        | Location        | Loaded                     | Token Cost      |
 | ------------ | --------------- | -------------------------- | --------------- |
-| **Rules**    | `rules/*.md`    | Always in context          | ~35 KB resident |
+| **Rules**    | `rules/*.md`    | Always in context          | ~12.5 KB resident |
 | **Hooks**    | `hooks/*.js`    | On trigger                 | Zero resident   |
 | **Commands** | `commands/*.md` | On invocation (`/command`) | Zero resident   |
 | **Agents**   | `agents/*.md`   | On dispatch                | Zero resident   |
 
 ### Rules (behavioral guidance)
 
-Global markdown rules loaded into every session. Cover coding style, git workflow, performance, testing, collaboration, file organization, code review standards, and memory palace protocol. Located in `rules/common/`, `rules/frontend/`, `rules/python/`.
+Global markdown rules loaded into every session. Cover coding style, git workflow, testing, collaboration, file organization, code review standards, and a memory palace pointer. Located in `rules/common/`, `rules/frontend/`, `rules/python/`.
+
+### Component Cost Ledger
+
+| Component | Resident Cost | Exists Because | Remove When |
+|---|---|---|---|
+| `rules/*.md` (~12.5KB) | every session | models drift on style/testing/git discipline | native policy config ships |
+| memory-palace pointer | every session | cross-session memory protocol | native memory system |
+| hooks | on trigger only | mechanical guards models rationalize around | n/a (event-driven) |
+| commands, agents | on invoke/dispatch only | zero resident cost | unused for 2 quarters |
+
+Budgets are enforced: `npm run verify:docs` fails when rules exceed their per-file or total char budget — cut content, don't raise the cap.
 
 ### Hooks (mechanical safety nets)
 
@@ -60,12 +73,12 @@ Hook data flows:
 
 A 4-layer memory system inspired by [MemPalace](https://github.com/MemPalace/mempalace), integrated directly into the harness without external dependencies:
 
-| Layer | Content | Location | Loaded |
-|-------|---------|----------|--------|
-| **L0** | User identity, global preferences | `identity.md` | Every session start |
-| **L1** | Active context, ★ critical facts | `MEMORY.md` | Every session start |
+| Layer  | Content                               | Location            | Loaded                           |
+| ------ | ------------------------------------- | ------------------- | -------------------------------- |
+| **L0** | User identity, global preferences     | `identity.md`       | Every session start              |
+| **L1** | Active context, ★ critical facts      | `MEMORY.md`         | Every session start              |
 | **L2** | Wing-level facts, events, preferences | `wings/<wing>/*.md` | Keyword-matched at session start |
-| **L3** | Full deep memory | All wing files | On demand via `/memory` |
+| **L3** | Full deep memory                      | All wing files      | On demand via `/memory`          |
 
 Wings are topic-organized directories (e.g., `snowsrouter/`, `quant/`, `devops/`) with typed files: `facts.md`, `events.md`, `preferences.md`. Memory entries are written manually or via `/memory save`.
 
@@ -128,12 +141,14 @@ All hooks are cross-platform Node.js. Path handling uses `os.homedir()` and forw
 ## Syncing Across Machines
 
 **Windows:**
+
 ```powershell
 git pull
 .\deploy.ps1 -Force
 ```
 
 **Linux/macOS:**
+
 ```bash
 git pull
 ./deploy.sh --force

@@ -1,38 +1,51 @@
+---
+description: Verify the deployed harness matches the repo and actually works
+allowed-tools: Bash, Read
+---
+
 # /harness-check
 
-Check the health and configuration of your Claude Code harness setup.
+Run each step in the repo root; report a table of PASS/FAIL with the actual
+output. A check that "looks fine" without executing is not a check.
 
 ## Steps
 
-1. **Global config**: Verify `~/.claude/settings.json` exists and is valid JSON
-2. **Rules audit**: List all rules in `~/.claude/rules/` with file sizes
-3. **Hooks audit**:
-   - List all hooks in `~/.claude/hooks/`
-   - Verify each hook's JS file exists and is syntactically valid (`node --check`)
-   - Check hooks.json references match actual files
-4. **Commands audit**: List all commands in `~/.claude/commands/`
-5. **Agents audit**: List all agents in `~/.claude/agents/`
-6. **Plugins audit**: List enabled plugins from settings.json
-7. **Memory audit**: Check Memory Palace structure exists and is organized
-8. **Connectivity**: Verify any configured MCP servers are reachable
+1. **Hook test suite**
+   `npm test` — every hook has stdin-fixture tests. PASS = exit 0.
 
-## Output Format
+2. **Deployed state matches repo**
+   `node scripts/verify-deploy.mjs` — asserts live `~/.claude/settings.json`
+   contains every template hook command and that deployed hook files hash-match
+   their repo counterparts. PASS = "[verify-deploy] OK". Orphan warnings are
+   informational: they mean a file exists in `~/.claude/hooks/` that no longer
+   exists in the repo — delete it manually if unused.
 
-```
-Harness Health Check
-════════════════════
-✓ Global config     — valid
-✓ Rules (N)         — N files, total X KB
-⚠ Hooks (N)         — 1 issue found: [description]
-✓ Commands (N)      — N commands registered
-✓ Agents (N)        — N agents registered
-✓ Plugins (N)       — N plugins enabled
-✓ Memory            — organized
-───────────────────────────
-Issues: [list or "All clear"]
-```
+3. **Rules within budget**
+   `node scripts/verify-doc-budgets.mjs` — rules load in EVERY session, so
+   bloat is a permanent tax. PASS = all lines "ok".
 
-## Exit Codes
+4. **Code index liveness** (only if this project has `.snows-index/`)
+   ```
+   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('.snows-index/index.db');const s=db.prepare('SELECT count(*) c FROM edges').get();console.log('edges:',s.c);process.exit(s.c>0?0:1)"
+   ```
+   PASS requires `edges > 0` — an empty call graph means the index never
+   populated; rebuild with `node ~/.claude/hooks/code-index-init.js`.
 
-- All checks pass → report "All clear"
-- Any check fails → report specific issues with fix suggestions
+5. **Session hook smoke**
+   ```
+   '{}' | node hooks/session-start.js
+   ```
+   PASS = exit 0, prints "=== Session Start ===" within 3 seconds.
+
+## Reporting
+
+| Check | Result | Evidence |
+|---|---|---|
+| hook tests | PASS/FAIL | pass/fail counts |
+| deployed == repo | PASS/FAIL | verify-deploy output |
+| doc budgets | PASS/FAIL | over-budget files |
+| code index | PASS/FAIL/SKIP | edge count |
+| session start | PASS/FAIL | elapsed time |
+
+On failure, print the failing command's output verbatim plus the fix command
+(e.g. "run `.\deploy.ps1 -Force`" for a stale deploy).

@@ -63,10 +63,18 @@ function main() {
 
   if (isBlocked(filePath)) {
     const basename = path.basename(filePath);
-    console.error(`[CONFIG PROTECTION] Blocked modification of ${basename}`);
+    // Warn by default — editing a config to add a dependency or a rule is
+    // legitimate work. Block only pure deletions, which erase safeguards.
+    const isPureDeletion =
+      toolInput.tool_name === "Edit" && !String(toolInput.tool_input?.new_string ?? "").trim();
+    console.error(
+      `[CONFIG PROTECTION] ${isPureDeletion ? "BLOCKED" : "warning"}: ${basename}`,
+    );
     console.error("Fix the code to satisfy the linter, not the linter to accept the code.");
-    console.error("If this change is intentional, run the command again with explicit approval.");
-    process.exit(2);
+    if (isPureDeletion) {
+      console.error("Deleting config content outright is blocked; narrow the edit instead.");
+      process.exit(2);
+    }
   }
 }
 

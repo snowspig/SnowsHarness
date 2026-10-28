@@ -35,6 +35,22 @@ function fetchJSON(url, timeout = 3000) {
   });
 }
 
+// Resolves true when any 2xx/3xx response arrives — for endpoints that
+// exist but don't return JSON. Never rejects.
+function fetchOk(url, timeout = 3000) {
+  return new Promise((resolve) => {
+    const req = http.get(url, { timeout }, (res) => {
+      res.resume();
+      resolve(res.statusCode >= 200 && res.statusCode < 400);
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
 function detectProjectType(cwd) {
   const indicators = [
     {
@@ -626,19 +642,37 @@ function detectKeyFiles(cwd) {
 }
 
 async function main() {
-  // Random delay (0-2s) to prevent multiple terminals from hitting health endpoints simultaneously
-  const jitter = Math.floor(Math.random() * 2000);
-  await new Promise((r) => setTimeout(r, jitter));
-
   const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
   // Auto-initialize MEMORY.md for this project
   const memDir = findProjectMemoryDir(cwd);
   const memoryInit = ensureMemoryInit(memDir);
 
-  // 1. Check services
-  const snowsrouter = await fetchJSON("http://192.168.8.1:8856/health");
-  const vllm = await fetchJSON("http://192.168.8.227:8000/v1/models");
+  // Health checks run in parallel under a hard budget. Skip with
+  // SNOWS_HEALTH_CHECKS=0 (offline machines); URLs overridable for
+  // non-LAN environments (SNOWS_ROUTER_URL / SNOWS_VLLM_URL).
+  const HEALTH_BUDGET_MS = 1500;
+  const ROUTER_URL = process.env.SNOWS_ROUTER_URL || "http://192.168.8.1:8856";
+  const VLLM_URL = process.env.SNOWS_VLLM_URL || "http://192.168.8.227:8000";
+  const checksEnabled = process.env.SNOWS_HEALTH_CHECKS !== "0";
+
+  const withBudget = (promise) =>
+    Promise.race([
+      promise,
+      new Promise((resolve) => setTimeout(() => resolve(null), HEALTH_BUDGET_MS)),
+    ]);
+
+  let snowsrouter = null;
+  let vllm = null;
+  let routerRootOk = false;
+  if (checksEnabled) {
+    [snowsrouter, vllm, routerRootOk] = await Promise.all([
+      withBudget(fetchJSON(`${ROUTER_URL}/health`)),
+      withBudget(fetchJSON(`${VLLM_URL}/v1/models`)),
+      withBudget(fetchOk(`${ROUTER_URL}/`)),
+    ]);
+  }
+  const routerUp = snowsrouter?.status === "ok" || routerRootOk;
 
   const lines = [];
   lines.push("=== Session Start ===");
@@ -646,17 +680,11 @@ async function main() {
 
   // Service status
   lines.push("[Services]");
-  // SnowsRouter runs on OpenWrt at 192.168.8.1:8856, /health may not exist but root responds 200
-  if (snowsrouter && snowsrouter.status === "ok") {
-    lines.push("  SnowsRouter: OK");
+  // SnowsRouter runs on OpenWrt; /health may not exist but root responds 200.
+  if (!checksEnabled) {
+    lines.push("  SnowsRouter: checks skipped (SNOWS_HEALTH_CHECKS=0)");
   } else {
-    // Fallback: check if the root page responds
-    try {
-      const rootCheck = await fetchJSON("http://192.168.8.1:8856/");
-      lines.push("  SnowsRouter: OK");
-    } catch {
-      lines.push("  SnowsRouter: NOT RUNNING - check 192.168.8.1:8856");
-    }
+    lines.push(`  SnowsRouter: ${routerUp ? "OK" : `unreachable - ${ROUTER_URL}`}`);
   }
 
   if (vllm?.data?.length > 0) {
@@ -746,7 +774,7 @@ async function main() {
 
   // Write health cache for session-end.js to read
   const healthCache = {
-    snowsrouter: snowsrouter?.status === "ok" ? "ok" : null,
+    snowsrouter: routerUp ? "ok" : null,
     vllm: vllm?.data?.length > 0 ? "ok" : null,
     checked_at: new Date().toISOString(),
     cwd,

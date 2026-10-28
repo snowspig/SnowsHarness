@@ -33,21 +33,6 @@ Rules:
 - Review before merge
 - Squash small commits, keep meaningful ones separate
 
-## Common Operations
-```bash
-# Create feature branch from main
-git checkout main && git pull && git checkout -b feature/my-feature
-
-# Stage specific files
-git add path/to/file1.py path/to/file2.py
-
-# Interactive rebase (clean up commits)
-git rebase -i main  # NEVER rebase shared branches
-
-# View compact log
-git log --oneline --graph -20
-```
-
 ## Safety Rules
 - NEVER force push to main/master
 - NEVER push secrets or credentials

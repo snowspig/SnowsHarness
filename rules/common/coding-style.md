@@ -19,6 +19,8 @@
 - Docstrings: Google style for public functions/classes.
 - Error handling: catch specific exceptions, never bare `except:`.
 - Constants: UPPER_SNAKE_CASE at module level.
+- Hot paths: generators over list-building, `str.join` over `+` in loops,
+  `set` for membership. Profile before optimizing.
 
 ## Frontend (TypeScript/JavaScript)
 - Use TypeScript strict mode.

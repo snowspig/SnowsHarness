@@ -3,16 +3,8 @@
 ## Project Structure
 ```
 project/
-├── src/
-│   └── package_name/
-│       ├── __init__.py
-│       ├── main.py
-│       ├── models.py
-│       ├── services.py
-│       └── utils.py
-├── tests/
-│   ├── conftest.py
-│   └── test_*.py
+├── src/package_name/{__init__,main,models,services,utils}.py
+├── tests/{conftest.py,test_*.py}
 ├── pyproject.toml
 └── README.md
 ```
@@ -20,35 +12,15 @@ project/
 ## Design Patterns
 
 ### Strategy Pattern
-Use when you have multiple algorithms for the same task:
-```python
-class PricingStrategy(Protocol):
-    def calculate(self, price: float) -> float: ...
-
-class DiscountStrategy:
-    def calculate(self, price: float) -> float:
-        return price * 0.9
-```
+Use when you have multiple algorithms for the same task — define a Protocol
+with one method, implement it per variant, inject the variant.
 
 ### Factory Pattern
-Use for object creation with complex setup:
-```python
-def create_database(config: dict) -> Database:
-    if config["type"] == "postgres":
-        return PostgresDatabase(config)
-    return SQLiteDatabase(config)
-```
+Use for object creation with complex setup — a function that maps config to
+a concrete constructor.
 
 ### Observer Pattern
-Use `asyncio` events for event-driven architectures:
-```python
-class EventBus:
-    def __init__(self):
-        self._handlers: dict[str, list[Callable]] = {}
-
-    def on(self, event: str, handler: Callable) -> None:
-        self._handlers.setdefault(event, []).append(handler)
-```
+Use `asyncio` events for event-driven architectures (see `asyncio.Event`).
 
 ## Error Handling Pattern
 ```python
@@ -89,10 +61,6 @@ async def fetch_all(urls: list[str]) -> list[Response]:
     async with aiohttp.ClientSession() as session:
         tasks = [session.get(url) for url in urls]
         return await asyncio.gather(*tasks)
-
-# Background task with cancellation
-async def run_with_timeout(coro, timeout: float = 30.0):
-    return await asyncio.wait_for(coro, timeout=timeout)
 ```
 
 ## Logging

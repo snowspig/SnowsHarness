@@ -213,6 +213,14 @@ class Database {
   // -- Edges --
 
   async insertEdge(edge) {
+    // Guard: source_name is NOT NULL in the edges schema and the insert is
+    // INSERT OR IGNORE — a null here would be silently dropped, leaving the
+    // call graph empty. Fail loudly instead.
+    if (!edge.sourceName) {
+      throw new Error(
+        `insertEdge: sourceName required (call to ${edge.targetName} at ${edge.filePath}:${edge.line})`,
+      );
+    }
     if (this.kind === "sqlite") {
       const stmt = this._db.prepare(`
         INSERT OR IGNORE INTO edges

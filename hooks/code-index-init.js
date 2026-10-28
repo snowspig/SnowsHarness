@@ -115,10 +115,29 @@ const indexFile = async (db, file) => {
     });
   }
 
+  // Attribute each call to the innermost symbol whose span contains it
+  // (largest start wins). Calls outside any symbol belong to "(module)".
+  // Without this, source_name is NULL and the edges schema (NOT NULL +
+  // INSERT OR IGNORE) silently drops every edge — the call graph stays empty.
+  const spans = symbols
+    .filter((s) => s.line != null)
+    .map((s) => ({ name: s.name, start: s.line, end: s.endLine ?? s.line }))
+    .sort((a, b) => a.start - b.start);
+
+  const enclosingSymbol = (line) => {
+    let best = null;
+    for (const span of spans) {
+      if (span.start <= line && line <= span.end) {
+        if (!best || span.start >= best.start) best = span;
+      }
+    }
+    return best ? best.name : "(module)";
+  };
+
   for (const call of calls) {
     await db.insertEdge({
       sourceFile: file.path,
-      sourceName: null,
+      sourceName: enclosingSymbol(call.line ?? 0),
       targetName: call.name,
       edgeType: "calls",
       filePath: file.path,

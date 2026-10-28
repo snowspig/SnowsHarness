@@ -168,10 +168,40 @@ const stripComments = (source, lang) => {
 };
 
 /**
+ * Parse simple directory patterns from the root .gitignore (plain names
+ * and `name/` forms — no globs). Paths like references/ holding whole
+ * vendored repos must not be indexed. Conservative: anything complex is
+ * ignored as a pattern and the dir stays walked.
+ */
+const loadGitignoreDirs = (projectDir) => {
+  const ignored = new Set();
+  try {
+    const raw = fs.readFileSync(path.join(projectDir, ".gitignore"), "utf8");
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("!")) continue;
+      if (trimmed.includes("*") || trimmed.includes("[")) continue;
+      if (trimmed.includes("/")) {
+        // "references/" or "/references" — take the leading segment only
+        // when it is a pure name.
+        const seg = trimmed.replace(/^\/+/, "").split("/")[0];
+        if (seg) ignored.add(seg);
+      } else {
+        ignored.add(trimmed);
+      }
+    }
+  } catch {
+    /* no .gitignore — fine */
+  }
+  return ignored;
+};
+
+/**
  * Walk projectDir recursively and return source-file metadata.
  */
 const walkSourceFiles = (projectDir) => {
   const results = [];
+  const ignoredDirs = new Set([...SKIP_DIRS, ...loadGitignoreDirs(projectDir)]);
   const entries = fs.readdirSync(projectDir, {
     withFileTypes: true,
     recursive: true,
@@ -186,7 +216,7 @@ const walkSourceFiles = (projectDir) => {
     if (relRaw.startsWith("..")) continue;
 
     const parts = relRaw.split(path.sep);
-    if (parts.some((p) => SKIP_DIRS.has(p))) continue;
+    if (parts.some((p) => ignoredDirs.has(p))) continue;
 
     const ext = path.extname(entry.name).toLowerCase();
     const language = EXT_LANG[ext];

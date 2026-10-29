@@ -144,19 +144,23 @@ function main() {
     const cached = readCache(CACHE, key);
     if (cached) {
       console.log(`[evolve] base ${task.id}: cache hit`);
-      base[task.id] = cached;
+      base[task.id] = cached.score ?? cached;
+      baseRuns[task.id] = { final: cached.final ?? "" };
       continue;
     }
     if (dry) {
       console.log(`[evolve] base ${task.id}: dry mode, mock score`);
       base[task.id] = { verify_pass: false, cost_usd: 0, num_turns: 0, final_text: "(dry)" };
+      baseRuns[task.id] = { final: "(dry) base output" };
       continue;
     }
     console.log(`[evolve] base ${task.id}: probing`);
     const r = runRollout(taskDir, "base", null);
     base[task.id] = r.score;
     baseRuns[task.id] = r;
-    writeCache(CACHE, key, r.score);
+    // Cache the score AND the final output — the judge compares outputs, so a
+    // cache hit without the base final would make the comparison meaningless.
+    writeCache(CACHE, key, { score: r.score, final: r.final });
   }
 
   // 3. stage candidate copy — TWO copies: a pristine reference and the working
@@ -178,7 +182,7 @@ function main() {
   fs.writeFileSync(path.join(staging, "evidence.json"), JSON.stringify(evidence, null, 2));
   const proposeCmd = dry
     ? `node ${path.join(REPO, "tests", "fixtures", "mock-propose.mjs")}`
-    : (process.env.SNOWS_PROPOSE_CMD || "claude");
+    : (process.env.SNOWS_PROPOSE_CMD || `node ${path.join(EVO, "bin", "propose.mjs")}`);
   sh(`${proposeCmd} --staging ${staging} --tasks ${tasks.map((t) => t.id).join(",")}`);
 
   const proposalPath = path.join(staging, "proposal.md");
@@ -221,12 +225,13 @@ function main() {
     const map = anonymize(["base", "cand"], `${task.id}-${stamp}`);
     const judgeCmd = dry
       ? `node ${path.join(REPO, "tests", "fixtures", "mock-judge.mjs")}`
-      : (process.env.SNOWS_JUDGE_CMD || "claude");
+      : (process.env.SNOWS_JUDGE_CMD || `node ${path.join(EVO, "bin", "judge.mjs")}`);
     const aFile = path.join(iterDir, `judge-${task.id}-A.md`);
     const bFile = path.join(iterDir, `judge-${task.id}-B.md`);
     fs.writeFileSync(aFile, baseRuns[task.id]?.final ?? "(no base run cached)");
     fs.writeFileSync(bFile, candRuns[task.id]?.final ?? "(no candidate run)");
-    sh(`${judgeCmd} --a ${aFile} --b ${bFile} --out ${path.join(iterDir, `judge-${task.id}.json`)}`);
+    sh(`${judgeCmd} --a ${aFile} --b ${bFile} --out ${path.join(iterDir, `judge-${task.id}.json`)} ` +
+      `--task-md ${path.join(taskDirFor(task.id), "task.md")}`);
     const verdict = JSON.parse(fs.readFileSync(path.join(iterDir, `judge-${task.id}.json`), "utf8"));
     judges[task.id] = verdict.pick === "tie" ? "tie" : map.get(verdict.pick);
     fs.writeFileSync(path.join(iterDir, `judge-${task.id}.json`),
@@ -268,4 +273,11 @@ function main() {
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) {
+  try {
+    main();
+  } catch (e) {
+    console.error("[evolve] failed:", e.message);
+    process.exit(1);
+  }
+}

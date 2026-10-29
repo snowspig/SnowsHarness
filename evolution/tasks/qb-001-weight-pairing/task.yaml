@@ -4,7 +4,9 @@ repo: D:/Quant/Quantbox
 pre_commit: 9ee8b1a0^
 fix_commit: 9ee8b1a0
 verify_cmd: C:/Users/Tao/miniconda3/python.exe -m pytest tests/unit/repair/test_diffs.py -q
-timeout_s: 900
+timeout_s: 1800        # raised from 900: a candidate harness that sweeps sibling
+                       # consumers runs broader validation than the narrow verify
+                       # (base finished in ~305s; candidate exceeded 900s)
 max_cost_usd: 6.0   # measured base run: $3.56
 verify_files:
   - tests/unit/repair/test_diffs.py

@@ -11,7 +11,19 @@ const GIT_TIMEOUT_MS = 30000;
 const VERIFY_TIMEOUT_MS = 120000;
 
 export function loadTask(taskDir) {
-  return parseTaskYaml(fs.readFileSync(path.join(taskDir, "task.yaml"), "utf8"));
+  const task = parseTaskYaml(fs.readFileSync(path.join(taskDir, "task.yaml"), "utf8"));
+  // Numeric gates must be real numbers. A malformed value (e.g. an inline
+  // comment that survived parsing) would NaN the timeout or the cost budget
+  // and silently disable the gate — fail loudly instead.
+  for (const field of ["timeout_s", "max_cost_usd"]) {
+    const v = task[field];
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) {
+      throw new Error(
+        `task ${task.id ?? taskDir}: ${field} must be a positive number, got ${JSON.stringify(v)}`,
+      );
+    }
+  }
+  return task;
 }
 
 // Extract each verify file from the fix commit into the worktree. This makes

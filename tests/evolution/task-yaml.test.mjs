@@ -35,3 +35,20 @@ test("skips comments and blank lines", () => {
   const t = parseTaskYaml("# c\n\nk: v\n");
   assert.deepEqual(t, { k: "v" });
 });
+
+test("inline comments are stripped from values", () => {
+  const t = parseTaskYaml("timeout_s: 900  # why not\ncmd: pytest -q  # trailing\nkeep: a#b\n");
+  assert.equal(t.timeout_s, 900);
+  assert.equal(t.cmd, "pytest -q");
+  assert.equal(t.keep, "a#b");
+});
+
+test("numeric gate fields fail loudly when malformed (loadTask)", async () => {
+  const { loadTask } = await import("../../evolution/bin/verify-lib.mjs");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "task-bad-"));
+  writeFileSync(join(dir, "task.yaml"), "id: bad\ntimeout_s: 900s\nmax_cost_usd: 5\n");
+  assert.throws(() => loadTask(dir), /timeout_s must be a positive number/);
+});

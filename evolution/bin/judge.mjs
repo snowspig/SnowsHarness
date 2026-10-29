@@ -48,20 +48,64 @@ Reply with ONLY a JSON object:
 `;
 }
 
-export function parseVerdict(stdout) {
+// The claude CLI's --output-format json emits an envelope:
+//   {"type":"result","result":"<the model's text>", ...}
+// The verdict JSON lives INSIDE .result — parsing the envelope itself would
+// always find no "pick" and silently degrade every verdict to a tie.
+function extractVerdictText(stdout) {
   for (const line of String(stdout).split(/\r?\n/).reverse()) {
     const t = line.trim();
     if (!t.startsWith("{")) continue;
     try {
       const obj = JSON.parse(t);
-      const pick = String(obj.pick ?? "").toUpperCase();
-      if (pick === "A" || pick === "B") {
-        return { pick, scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
-      }
-      return { pick: "tie", scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
+      if (obj?.type === "result" && typeof obj.result === "string") return obj.result;
     } catch { /* keep scanning */ }
   }
-  return { pick: "tie", scores: {}, reasons: "" };
+  return String(stdout);
+}
+
+// Pull the first JSON object that carries a "pick" field out of arbitrary
+// text. Balanced-brace scan with string-literal awareness — the verdict
+// contains nested objects (scores), which flat regexes cannot span.
+function findPickObject(text) {
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\") i++;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try {
+          const obj = JSON.parse(text.slice(start, i + 1));
+          if (obj && typeof obj === "object" && "pick" in obj) return obj;
+        } catch { /* not a valid object — keep scanning */ }
+        start = -1;
+      }
+    }
+  }
+  return null;
+}
+
+export function parseVerdict(stdout) {
+  const text = extractVerdictText(stdout);
+  const obj = findPickObject(text);
+  if (!obj) return { pick: "tie", scores: {}, reasons: "" };
+  const pick = String(obj.pick ?? "").toUpperCase();
+  if (pick !== "A" && pick !== "B") {
+    return { pick: "tie", scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
+  }
+  return { pick, scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
 }
 
 function runJudge({ cmd, cwd, prompt }) {

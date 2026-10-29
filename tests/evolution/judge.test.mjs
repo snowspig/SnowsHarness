@@ -37,3 +37,20 @@ test("parseVerdict accepts a lowercase pick and rejects garbage picks", () => {
   assert.equal(parseVerdict('{"pick":"b"}').pick, "B");
   assert.equal(parseVerdict('{"pick":"maybe"}').pick, "tie");
 });
+
+test("parseVerdict unwraps the claude CLI result envelope", () => {
+  const envelope = JSON.stringify({
+    type: "result", is_error: false, result:
+      '{"pick":"B","scores":{"A":1,"B":4},"reasons":"B finished the work"}',
+    total_cost_usd: 0.01,
+  });
+  const v = parseVerdict(envelope);
+  assert.equal(v.pick, "B");
+  assert.match(v.reasons, /finished/);
+});
+
+test("parseVerdict unwraps an envelope with surrounding noise lines", () => {
+  const out = '[claude-code:unrecognized_model] {"model":"Classifier"}\n' +
+    JSON.stringify({ type: "result", result: '{"pick":"A","reasons":"A is complete"}' }) + "\n";
+  assert.equal(parseVerdict(out).pick, "A");
+});

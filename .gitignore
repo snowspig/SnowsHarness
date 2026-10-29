@@ -34,3 +34,8 @@ test-integration.js
 
 # Design docs (private)
 docs/
+
+# Evolution runs (per-run artifacts and cost ledger)
+evolution/runs/
+evolution/ledger.jsonl
+evolution/report.md

@@ -42,11 +42,16 @@ export function decideAdoption(base, cand, judges, { generalizationOk, gateOk })
     }
   }
   for (const [id, pick] of Object.entries(judges)) {
-    if (pick !== "cand") {
-      return { adopted: false, reason: `judge did not pick the candidate on ${id} (picked ${pick})` };
+    // A tie does NOT veto: when base already passes and the candidate also
+    // passes with no regression, two complete solutions legitimately score
+    // equal — refusing those would make the loop unable to adopt anything.
+    // The judge's authority is the veto: it blocks a candidate whose output
+    // it actively judges worse than base.
+    if (pick === "base") {
+      return { adopted: false, reason: `judge preferred the base output on ${id}` };
     }
   }
-  return { adopted: true, reason: "strict Pareto on deterministic verify; all judges picked candidate" };
+  return { adopted: true, reason: "strict Pareto on deterministic verify; no judge preferred base" };
 }
 
 export function summarizeCost(rows) {

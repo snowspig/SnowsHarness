@@ -31,7 +31,7 @@ test("decideAdoption rejects when a task regresses", () => {
   assert.match(d.reason, /regress/i);
 });
 
-test("decideAdoption rejects when the judge does not pick the candidate", () => {
+test("decideAdoption rejects when a judge actively prefers base", () => {
   const d = decideAdoption(
     { "sh-001": { verify_pass: false }, "qb-001": { verify_pass: true } },
     { "sh-001": { verify_pass: true }, "qb-001": { verify_pass: true } },
@@ -42,14 +42,14 @@ test("decideAdoption rejects when the judge does not pick the candidate", () => 
   assert.match(d.reason, /judge/i);
 });
 
-test("decideAdoption rejects a judge tie", () => {
+test("decideAdoption treats a judge tie as quality-neutral (does not veto)", () => {
   const d = decideAdoption(
-    { "sh-001": { verify_pass: false } },
-    { "sh-001": { verify_pass: true } },
-    { "sh-001": "tie" },
+    { "sh-001": { verify_pass: false }, "qb-001": { verify_pass: true } },
+    { "sh-001": { verify_pass: true }, "qb-001": { verify_pass: true } },
+    { "sh-001": "tie", "qb-001": "tie" },
     { generalizationOk: true, gateOk: true },
   );
-  assert.equal(d.adopted, false);
+  assert.equal(d.adopted, true);
 });
 
 test("decideAdoption accepts a strict Pareto win with all judges on candidate", () => {

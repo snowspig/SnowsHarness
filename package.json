@@ -9,7 +9,9 @@
     "verify:docs": "node scripts/verify-doc-budgets.mjs",
     "evolve:rollout": "node evolution/bin/rollout.mjs",
     "evolve:report": "node evolution/bin/report.mjs",
-    "evolve:dry": "node tests/evolve-dry.mjs",
+    "evolve": "node evolution/bin/evolve.mjs",
+    "evolve:dry": "node evolution/bin/evolve.mjs --dry",
+    "evolve:dry-pipeline": "node tests/evolve-dry.mjs",
     "evolve:base": "node evolution/bin/rollout.mjs evolution/tasks/sr-001-orphan-toolcalls --variant base && node evolution/bin/rollout.mjs evolution/tasks/sh-001-output-size --variant base && node evolution/bin/rollout.mjs evolution/tasks/qb-001-weight-pairing --variant base"
   }
 }

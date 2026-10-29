@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { computeDiff, applyToRepo } from "../../evolution/bin/adopt.mjs";
+import { computeDiff, applyToRepo, landOnBranch } from "../../evolution/bin/adopt.mjs";
+import { execFileSync } from "node:child_process";
 
 function mkTree(t, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adopt-"));
@@ -47,4 +48,29 @@ test("applyToRepo copies the changed files and reports them", (t) => {
   const applied = applyToRepo(repo, diff);
   assert.deepEqual(applied, ["rules/a.md"]);
   assert.equal(fs.readFileSync(path.join(repo, "rules/a.md"), "utf8"), "new\n");
+});
+
+test("landOnBranch commits only the diff and leaves unrelated untracked files alone", (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "adopt-git-"));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  fs.writeFileSync(path.join(repo, "rules_a.md"), "old\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  // An unrelated untracked file that must NOT be swept into the branch.
+  fs.writeFileSync(path.join(repo, "user-note.txt"), "precious draft\n");
+
+  const diffs = [{ rel: "rules_a.md", from: "old\n", to: "new\n" }];
+  landOnBranch(repo, "evolution-test", diffs, "test: apply diff");
+
+  assert.equal(git("rev-parse", "--abbrev-ref", "HEAD").trim(), "master");
+  const norm = (s) => s.replace(/\r\n/g, "\n");
+  assert.equal(norm(fs.readFileSync(path.join(repo, "rules_a.md"), "utf8")), "old\n");
+  assert.equal(norm(fs.readFileSync(path.join(repo, "user-note.txt"), "utf8")), "precious draft\n",
+    "untracked file must survive the branch round-trip");
+  const branchFiles = git("ls-tree", "-r", "--name-only", "evolution-test").trim().split("\n");
+  assert.deepEqual(branchFiles, ["rules_a.md"], "branch contains only the diff");
 });

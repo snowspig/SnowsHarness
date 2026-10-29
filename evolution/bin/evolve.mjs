@@ -159,10 +159,15 @@ function main() {
     writeCache(CACHE, key, r.score);
   }
 
-  // 3. stage candidate copy
+  // 3. stage candidate copy — TWO copies: a pristine reference and the working
+  // one the proposer edits. The diff between them is the proposer's edits
+  // alone; diffing against the repo would also capture drift between the
+  // live harness and the repo (e.g. rules deleted here but still deployed).
   const staging = path.join(STAGING, `candidate-${stamp}`);
+  const pristine = path.join(STAGING, `pristine-${stamp}`);
   fs.mkdirSync(path.dirname(staging), { recursive: true });
   sh(`node ${path.join(EVO, "bin", "stage-harness.mjs")} ${staging}`);
+  sh(`node ${path.join(EVO, "bin", "stage-harness.mjs")} ${pristine}`);
 
   // 4. propose
   const evidence = tasks.map((t) => ({
@@ -245,8 +250,13 @@ function main() {
     return;
   }
 
-  // 9. land on a branch + library
-  const diffs = computeDiff(REPO, staging);
+  // 9. land on a branch + library (never in dry — a mechanism test must not
+  // create branches)
+  if (dry) {
+    console.log(`[evolve] dry: would adopt — skipping branch creation`);
+    return;
+  }
+  const diffs = computeDiff(pristine, staging);
   const branch = `evolution/${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
   const message = [
     "feat: harness improvement proposed by the evolution loop", "",

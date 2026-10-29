@@ -47,7 +47,7 @@ export function parseClaudeResult(stdout) {
   return null;
 }
 
-export function buildScore(task, variant, harnessDir, result, verify, { timedOut }) {
+export function buildScore(task, variant, harnessDir, result, verify, { timedOut, usageAtTimeout } = {}) {
   const costExceeded =
     result && typeof result.total_cost_usd === "number" && result.total_cost_usd > task.max_cost_usd;
   return {
@@ -55,7 +55,12 @@ export function buildScore(task, variant, harnessDir, result, verify, { timedOut
     variant,
     harness_dir: harnessDir,
     verify_pass: !timedOut && !costExceeded && verify?.pass === true,
+    // A timed-out session did spend money but never emitted the result
+    // envelope — record null (unknown) plus a conservative upper bound so
+    // budget accounting stays honest instead of silently counting 0.
     cost_usd: result?.total_cost_usd ?? null,
+    cost_upper_bound: timedOut ? task.max_cost_usd : null,
+    usage_at_timeout: usageAtTimeout ?? null,
     num_turns: result?.num_turns ?? null,
     duration_s: result ? Math.round((result.duration_ms ?? 0) / 1000) : null,
     is_error: result?.is_error ?? null,
@@ -94,6 +99,38 @@ function treeKill(child) {
     spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
   } else {
     child.kill("SIGKILL");
+  }
+}
+
+// On timeout the CLI never emits the result envelope, but the session
+// transcript (under the harness config dir) holds per-message usage. Claude
+// Code munges the working directory into a project folder name by replacing
+// every non-alphanumeric character with '-'.
+export function extractUsageAtTimeout(harnessDir, workDir) {
+  const munged = workDir.replace(/[^a-zA-Z0-9]/g, "-");
+  const projDir = path.join(harnessDir, "projects", munged);
+  try {
+    const files = fs.readdirSync(projDir).filter((f) => f.endsWith(".jsonl"))
+      .map((f) => ({ f, m: fs.statSync(path.join(projDir, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m);
+    if (files.length === 0) return null;
+    const lines = fs.readFileSync(path.join(projDir, files[0].f), "utf8")
+      .trim().split("\n")
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(Boolean);
+    const usage = { assistantMessages: 0, outputTokens: 0, inputTokens: 0 };
+    for (const l of lines) {
+      if (l.type !== "assistant") continue;
+      const u = l.message?.usage;
+      if (!u) continue;
+      usage.assistantMessages++;
+      usage.outputTokens += u.output_tokens ?? 0;
+      usage.inputTokens += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) +
+        (u.cache_read_input_tokens ?? 0);
+    }
+    return usage;
+  } catch {
+    return null;
   }
 }
 
@@ -186,10 +223,19 @@ async function main() {
   fs.writeFileSync(path.join(runDir, "final.md"), String(result?.result ?? ""));
 
   let verify = null;
-  if (timedOut) console.error("[rollout] TIMEOUT after", task.timeout_s, "s — verify skipped");
-  else verify = runVerify(args.taskDir, work);
+  let usageAtTimeout = null;
+  if (timedOut) {
+    console.error("[rollout] TIMEOUT after", task.timeout_s, "s — verify skipped");
+    usageAtTimeout = extractUsageAtTimeout(harnessDir, work);
+    if (usageAtTimeout) {
+      console.error(`[rollout] timed-out session used ~${usageAtTimeout.outputTokens} output tokens ` +
+        `over ${usageAtTimeout.assistantMessages} assistant turns`);
+    }
+  } else {
+    verify = runVerify(args.taskDir, work);
+  }
 
-  const score = buildScore(task, args.variant, harnessDir, result, verify, { timedOut });
+  const score = buildScore(task, args.variant, harnessDir, result, verify, { timedOut, usageAtTimeout });
   fs.writeFileSync(path.join(runDir, "score.json"), JSON.stringify(score, null, 2));
   appendLedger(LEDGER, score);
 

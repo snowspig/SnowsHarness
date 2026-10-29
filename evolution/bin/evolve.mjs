@@ -55,7 +55,9 @@ export function decideAdoption(base, cand, judges, { generalizationOk, gateOk })
 }
 
 export function summarizeCost(rows) {
-  return rows.reduce((s, r) => s + (r?.cost_usd ?? 0), 0);
+  // Timed-out runs record cost_upper_bound instead of cost_usd — count the
+  // bound so the budget gate stays conservative about unknown spend.
+  return rows.reduce((s, r) => s + (r?.cost_usd ?? r?.cost_upper_bound ?? 0), 0);
 }
 
 // ---------- side effects ----------

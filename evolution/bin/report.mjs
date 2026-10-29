@@ -24,7 +24,7 @@ export function aggregate(lines, { task, variant } = {}) {
     const g = groups.get(key);
     g.runs++;
     if (s.verify_pass) g.passes++;
-    g.cost += s.cost_usd ?? 0;
+    g.cost += s.cost_usd ?? s.cost_upper_bound ?? 0;
     g.turns += s.num_turns ?? 0;
     if (s.timeout) g.timeouts++;
     if (!g.lastTs || s.timestamp > g.lastTs) g.lastTs = s.timestamp;

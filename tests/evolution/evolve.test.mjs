@@ -74,3 +74,12 @@ test("summarizeCost sums the iteration's ledger delta", () => {
   assert.equal(summarizeCost([{ cost_usd: 1 }, { cost_usd: 2.5 }]), 3.5);
   assert.equal(summarizeCost([]), 0);
 });
+
+test("summarizeCost counts cost_upper_bound when cost_usd is unknown (timeouts)", () => {
+  const rows = [
+    { cost_usd: 1 },
+    { cost_usd: null, cost_upper_bound: 6 },
+    { cost_usd: null },
+  ];
+  assert.equal(summarizeCost(rows), 7);
+});

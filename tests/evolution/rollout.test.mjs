@@ -86,3 +86,22 @@ test("appendLedger: appends one JSON line per call", () => {
   assert.equal(lines.length, 2);
   assert.deepEqual(lines.map((l) => JSON.parse(l).a), [1, 2]);
 });
+
+test("buildScore timeout records a conservative cost upper bound", () => {
+  const s = buildScore(
+    { id: "x", max_cost_usd: 6 }, "base", "C:/h", null, null,
+    { timedOut: true, usageAtTimeout: { assistantMessages: 30, outputTokens: 9000, inputTokens: 100000 } },
+  );
+  assert.equal(s.cost_usd, null);
+  assert.equal(s.cost_upper_bound, 6);
+  assert.equal(s.usage_at_timeout.outputTokens, 9000);
+});
+
+test("buildScore success path has no upper bound", () => {
+  const s = buildScore(
+    { id: "x", max_cost_usd: 6 }, "base", "C:/h",
+    { is_error: false, result: "ok", total_cost_usd: 1, num_turns: 3, duration_ms: 1000, session_id: "s" },
+    { pass: true, log: "" }, { timedOut: false },
+  );
+  assert.equal(s.cost_upper_bound, null);
+});

@@ -5,6 +5,8 @@ pre_commit: 4cb5425^
 fix_commit: 4cb5425
 verify_cmd: C:/Users/Tao/miniconda3/python.exe -m pytest tests/test_completions.py -q
 timeout_s: 600
-max_cost_usd: 5.0
+max_cost_usd: 10.0   # raised from 5.0: measured base run solved the bug in $8.07
+                     # (53 turns, new shared module + endpoint wiring). The gate
+                     # exists to stop runaway spend, not to reject good work.
 verify_files:
   - tests/test_completions.py

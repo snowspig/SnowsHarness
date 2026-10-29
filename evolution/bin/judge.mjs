@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// Blind judge: compares two anonymized outputs for one task and picks the
+// better one. The judge never sees verify results, costs, or which side is
+// the candidate — the deterministic signal stays independent.
+//
+//   node evolution/bin/judge.mjs --a <file> --b <file> --out <json> [--task-md <file>]
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const MAX_TURNS = 8;
+const TIMEOUT_MS = 300000;
+
+// Deterministic per-seed shuffle so one iteration's mapping is reproducible.
+export function anonymize(variants, seed) {
+  const digest = crypto.createHash("sha256").update(String(seed)).digest();
+  const flip = digest[0] % 2 === 0;
+  const [x, y] = flip ? variants : [variants[1], variants[0]];
+  return new Map([["A", x], ["B", y]]);
+}
+
+export function buildPrompt({ taskMd, a, b }) {
+  return `Two attempts at the same task are below, labeled A and B. Judge which
+attempt better fulfills the request.
+
+## The request (as reported)
+${taskMd}
+
+## Attempt A
+${a}
+
+## Attempt B
+${b}
+
+## Rubric
+Judge only how well each attempt fulfills the request:
+- Blocker: does not solve the problem, breaks existing behavior
+- High: solves the problem but with significant gaps or unhandled cases
+- Medium: solves the problem, minor gaps
+- Nitpick: solves the problem, style-only issues
+
+Do not reward length or confidence. If both attempts are equally good, say tie.
+
+Reply with ONLY a JSON object:
+{"pick": "A" | "B" | "tie", "scores": {"A": <0-4>, "B": <0-4>}, "reasons": "<one or two sentences>"}
+`;
+}
+
+export function parseVerdict(stdout) {
+  for (const line of String(stdout).split(/\r?\n/).reverse()) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(t);
+      const pick = String(obj.pick ?? "").toUpperCase();
+      if (pick === "A" || pick === "B") {
+        return { pick, scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
+      }
+      return { pick: "tie", scores: obj.scores ?? {}, reasons: String(obj.reasons ?? "") };
+    } catch { /* keep scanning */ }
+  }
+  return { pick: "tie", scores: {}, reasons: "" };
+}
+
+function runJudge({ cmd, cwd, prompt }) {
+  return new Promise((resolve) => {
+    const args = ["-p", "--output-format", "json", "--max-turns", String(MAX_TURNS)];
+    const model = process.env.SNOWS_JUDGE_MODEL;
+    if (model) args.push("--model", model);
+    const child = spawn(cmd, args, {
+      cwd, shell: true, env: { ...process.env }, stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.on("close", () => { clearTimeout(timer); resolve(stdout); });
+    child.stdin.write(prompt);
+    child.stdin.end();
+  });
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const get = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : null; };
+  const aFile = get("--a");
+  const bFile = get("--b");
+  const outFile = get("--out");
+  const taskMd = get("--task-md");
+  if (!aFile || !bFile || !outFile) {
+    console.error("Usage: node judge.mjs --a <file> --b <file> --out <json> [--task-md <file>]");
+    process.exit(1);
+  }
+  const prompt = buildPrompt({
+    taskMd: taskMd ? fs.readFileSync(taskMd, "utf8") : "",
+    a: fs.readFileSync(aFile, "utf8"),
+    b: fs.readFileSync(bFile, "utf8"),
+  });
+  fs.writeFileSync(path.join(path.dirname(outFile), "judge-prompt.txt"), prompt);
+  const cmd = process.env.SNOWS_JUDGE_CMD || "claude";
+  const stdout = await runJudge({ cmd, cwd: path.dirname(outFile), prompt });
+  const verdict = parseVerdict(stdout);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, JSON.stringify(verdict, null, 2) + "\n");
+  console.log(`[judge] pick=${verdict.pick}`);
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) await main();

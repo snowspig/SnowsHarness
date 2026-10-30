@@ -75,10 +75,10 @@ export function loadBaseline() {
   try { return JSON.parse(fs.readFileSync(BASELINE_FILE, "utf8")); } catch { return {}; }
 }
 
-export function updateBaseline(repoRoot = REPO) {
+export function updateBaseline(repoRoot = REPO, baselineFile = BASELINE_FILE) {
   const counts = countMarkers(repoRoot);
   const baseline = { ...counts.byScope };
-  fs.writeFileSync(BASELINE_FILE, JSON.stringify(baseline, null, 2) + "\n");
+  fs.writeFileSync(baselineFile, JSON.stringify(baseline, null, 2) + "\n");
   return baseline;
 }
 

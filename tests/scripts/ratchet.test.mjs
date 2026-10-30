@@ -49,8 +49,10 @@ test("checkRatchet passes at or below baseline and allows reduction", (t) => {
   assert.equal(checkRatchet(dir, { hooks: 5 }).ok, true);
 });
 
-test("updateBaseline writes current counts", (t) => {
+test("updateBaseline writes current counts to the given file", (t) => {
   const dir = srcDir(t, { "hooks/x.js": "// TODO a\n// FIXME b\n" });
-  const base = updateBaseline(dir);
+  const out = path.join(dir, "baseline.json");
+  const base = updateBaseline(dir, out);
   assert.equal(base.hooks, 2);
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")).hooks, 2);
 });

@@ -6,116 +6,93 @@
 
 <a id="english"></a>
 
-A portable configuration harness for [Claude Code](https://claude.ai/code) — rules, hooks, commands, agents, and a code indexing system that enhance Claude's behavior and enforce development standards.
+A portable configuration harness for [Claude Code](https://claude.ai/code) — plus a self-evolution loop that improves it from measured evidence.
 
-## What It Does
+## Daily Use — just this
 
-- **Rules** — Markdown guidelines loaded into every session (coding style, git workflow, testing, performance, collaboration)
-- **Hooks** — Node.js scripts triggered by lifecycle events (block bad edits, warn on destructive ops, auto-format on stop, detect secrets)
-- **Commands** — Slash commands for common workflows (`/health-check`, `/review`, `/commit-push-pr`)
-- **Agents** — Specialized subagent definitions (code-reviewer, debugger, planner, quant research team)
-- **Code Index** — Regex-based symbol extraction + SQLite knowledge graph, exposed as MCP tools for instant code exploration
-- **Memory Palace** — Structured project memory with wings for organized knowledge persistence
+| When | What |
+|---|---|
+| Every day | Nothing. Deployed once, it works in every Claude Code session. |
+| After changing hooks/rules, or after `git pull` | `.\deploy.ps1 -Force` (Windows) / `./deploy.sh --force` |
+| Occasionally, to let it improve itself | `npm run evolve` — then review the branch it creates |
 
-## Quick Start
-
-### Prerequisites
-
-- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed
-- Node.js 22.5+ (recommended, for built-in SQLite; falls back to JSON on older versions)
-- `jq` (for bash deploy script, Linux/macOS only)
-
-### Deploy
-
-**Linux/macOS:**
+That's the whole workflow. Everything below is reference.
 
 ```bash
-./deploy.sh --dry-run    # Preview what will change
-./deploy.sh --force      # Deploy without prompts
+npm run evolve     # one improvement iteration (15-40 min, real API cost ~$7-15)
+npm test           # check everything is healthy
 ```
 
-**Windows (PowerShell):**
+- `evolve` runs real tasks against the current harness, finds what breaks, proposes a fix, and verifies it with an A/B comparison. If the evidence supports it, the change lands on a `evolution/<branch>` — **never straight to main**. Review with `git log <branch> -p`, merge if you like it.
+- A rejected round is normal (a successful measurement), leaves no branch, and its artifacts stay in `evolution/runs/` for inspection.
+- `npm run evolve:dry` runs the whole pipeline with mock sessions — zero API cost, for checking the plumbing.
+
+### Deploy details
+
+Deploy copies hooks/rules/commands/agents into `~/.claude/` and deep-merges hook registrations into `settings.json` (preserving your env vars and permissions). It refuses to deploy if quality gates fail.
 
 ```powershell
-.\deploy.ps1 -DryRun
-.\deploy.ps1 -Force
+.\deploy.ps1 -DryRun          # preview
+.\deploy.ps1 -Force           # deploy
+.\deploy.ps1 -Force -PruneOrphans   # also remove deployed files the repo dropped
+npm run verify:deploy         # confirm deployed == repo (hash level)
 ```
 
-The deploy script copies hooks, rules, commands, and agents into `~/.claude/`, then merges hook registrations and MCP server config into your existing `settings.json` (preserves env vars, permissions, and plugins).
+### Model routing
 
-After deploy, verify with `/harness-check`.
+Through SnowsRouter (on OpenWrt): `ANTHROPIC_MODEL=Classifier` routes every request intelligently; set `ANTHROPIC_BASE_URL` to your router endpoint.
 
-### Model Routing
+---
 
-SnowsHarness uses a two-tier model architecture through SnowsRouter (deployed on OpenWrt):
+## Reference
 
-| Role              | Model      | Config                                     |
-| ----------------- | ---------- | ------------------------------------------ |
-| Main conversation | Classifier | `ANTHROPIC_MODEL: "Classifier"`            |
-| Subagents         | Classifier | `CLAUDE_CODE_SUBAGENT_MODEL: "Classifier"` |
-| Fast mode         | GLM 5.1    | `ANTHROPIC_SMALL_FAST_MODEL: "glm-5.1"`    |
-
-Set `ANTHROPIC_BASE_URL` to your SnowsRouter endpoint. The Classifier model triggers intelligent model selection for each request.
-
-## Architecture
+### The evolution loop, step by step
 
 ```
-SnowsHarness/
-├── hooks/            # Node.js lifecycle hooks
-│   └── code-index/   # Code indexing modules (extractors, database, MCP server)
-├── rules/            # Markdown behavioral rules
-│   ├── common/       # Coding style, git, testing, collaboration...
-│   ├── frontend/     # React/Next.js patterns
-│   └── python/       # Python project patterns
-├── commands/         # Slash command definitions
-├── agents/           # Subagent definitions
-├── deploy.sh         # Linux/macOS deploy script
-├── deploy.ps1        # Windows deploy script
-├── settings.template.json  # Reference for hook registrations + MCP config
-└── CLAUDE.md         # Project instructions for Claude Code
+base probe      run each task with the current harness
+                (fingerprint cache: unchanged harness+task ⇒ $0 reuse)
+stage           copy ~/.claude into a scratch dir
+propose         a Claude Code session reads the failures, edits the scratch
+                harness, writes a proposal (what / why / generalization)
+gates           candidate rules must fit the doc budget — else abandon early
+candidate probe run the same tasks against the candidate
+blind judge     an independent session compares anonymized outputs
+                (order randomized; it never sees verify results or costs)
+adopt           only if nothing regressed AND no judge preferred base
+land            onto a branch, for human review
 ```
 
-### Code Index System
+Tasks live in `evolution/tasks/` — each replays a real historical bug: checkout the pre-fix commit in a throwaway worktree, hide the acceptance tests, let the model work, then overlay the real tests and run them. Seed tasks: `sr-001` (SnowsRouter), `sh-001` (harness itself), `qb-001` (Quantbox). To add one, copy `evolution/tasks/_TEMPLATE/`.
 
-A built-in code knowledge graph inspired by [CodeGraph](https://github.com/colbymchenry/codegraph), reimplemented with zero external dependencies:
-
-- **Regex extractors** for 8 languages (JS/TS, Python, Go, Rust, Java, C#, C/C++, CSS)
-- **SQLite storage** with FTS5 full-text search (Node 22.5+ built-in `node:sqlite`)
-- **MCP server** exposing 4 tools to Claude Code:
-  - `code_search` — Find symbols by name
-  - `code_explore` — Get definition + call relationships + context in ONE call
-  - `code_callers` — Find what calls a symbol
-  - `code_impact` — Analyze blast radius of changes
-- **Auto-indexing** on session start, incremental updates on file edits
-
-### Hooks Overview
-
-| Hook                    | Trigger      | Purpose                                                 |
-| ----------------------- | ------------ | ------------------------------------------------------- |
-| `action-guard`          | PreToolUse   | Warns on destructive commands and sensitive file writes |
-| `config-protection`     | PreToolUse   | Blocks edits to linter/tool config files                |
-| `change-safety`         | PreToolUse   | Prevents stale-context edits                            |
-| `secret-detect`         | PostToolUse  | Detects API keys and secrets in output                  |
-| `output-size-warning`   | PostToolUse  | Warns on oversized tool output                          |
-| `post-write-verify`     | PostToolUse  | Validates files after write                             |
-| `track-written-files`   | PostToolUse  | Tracks modified files for batch formatting              |
-| `suggest-compact`       | PostToolUse  | Suggests /compact when context grows large              |
-| `code-index-update`     | PostToolUse  | Marks edited files for index re-sync                    |
-| `session-start`         | SessionStart | Environment status, project detection, memory init      |
-| `project-context`       | SessionStart | Injects project-specific context hints                  |
-| `code-index-init`       | SessionStart | Auto-indexes project source files                       |
-| `batch-format`          | Stop         | Runs prettier/ruff on all modified files                |
-| `memory-emergency-save` | PreCompact   | Saves insights before context compression               |
-| `session-end`           | SessionEnd   | Writes structured telemetry                             |
-| `session-learner`       | SessionEnd   | Extracts debug patterns into memory palace              |
-
-## Syncing Across Machines
+### Quality gates
 
 ```bash
-git pull
-./deploy.sh --force   # Linux/macOS
-.\deploy.ps1 -Force   # Windows
+npm run gates:pre-commit   # tests + rules doc budget + TODO ratchet
+npm run gates:release      # that + deployed == repo
 ```
+
+The ratchet freezes `TODO`/`FIXME` counts and blocks only new ones (`scripts/baselines.json`; update deliberately with `--update-baseline`).
+
+### Router integration
+
+The evaluation rubric is one file (`evolution/rubric.md`), shared with SnowsRouter's council judge:
+
+```bash
+node evolution/bin/export-rubric.mjs   # JSON payload for PUT /admin/council
+```
+
+### Layout
+
+```
+hooks/  rules/  commands/  agents/   # the harness itself
+evolution/                           # tasks, loop, adopted-changes library
+scripts/                             # deploy verify, gates, ratchet
+tests/                               # 101 tests, `npm test`
+```
+
+### Hooks
+
+`action-guard`, `config-protection`, `secret-detect`, `output-size-warning`, `post-write-verify`, `track-written-files`, `suggest-compact`, `code-index-*`, `session-start`, `project-context`, `batch-format`, `session-end` — each has stdin-fixture tests; see `CLAUDE.md` for the full map.
 
 ## License
 
@@ -127,72 +104,92 @@ Private — for personal use.
 
 # 中文说明
 
-SnowsHarness 是一个面向 [Claude Code](https://claude.ai/code) 的便携式配置工具包 — 通过规则、钩子、命令、智能体和代码索引系统来增强 Claude 的能力并规范开发流程。
+SnowsHarness 是面向 [Claude Code](https://claude.ai/code) 的配置工具包 —— 外加一个基于实测证据自我改进的进化闭环。
 
-## 功能概览
+## 日常使用 —— 就这三条
 
-- **规则 (Rules)** — Markdown 格式的行为指南，每次会话自动加载（编码风格、Git 工作流、测试、性能、协作规范等）
-- **钩子 (Hooks)** — Node.js 脚本，在生命周期事件触发时执行（阻止错误编辑、危险操作警告、自动格式化、密钥检测等）
-- **命令 (Commands)** — 斜杠命令，用于常用工作流（`/health-check`、`/review`、`/commit-push-pr`）
-- **智能体 (Agents)** — 专用子智能体定义（代码审查、调试器、规划器、量化研究团队等）
-- **代码索引 (Code Index)** — 基于正则的符号提取 + SQLite 知识图谱，通过 MCP 工具即时查询代码结构，减少 token 消耗
-- **记忆宫殿 (Memory Palace)** — 结构化项目记忆系统，按主题（wings）组织跨会话知识
+| 什么时候 | 做什么 |
+|---|---|
+| 平时 | **什么都不用做。** 部署一次，每次启动 Claude Code 自动生效 |
+| 改了 hooks/rules，或 `git pull` 之后 | `.\deploy.ps1 -Force` |
+| 偶尔，想让它自我改进时 | `npm run evolve` —— 跑完审一下它生成的分支 |
 
-## 快速开始
-
-### 前提条件
-
-- 已安装 [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)
-- Node.js 22.5+（推荐，内置 SQLite；旧版本降级为 JSON 存储）
-- `jq`（仅 Linux/macOS 部署脚本需要）
-
-### 部署
-
-**Linux/macOS：**
+整个工作流就这些。下面全是参考材料。
 
 ```bash
-./deploy.sh --dry-run    # 预览变更
-./deploy.sh --force      # 无提示部署
+npm run evolve     # 跑一轮自我改进（15-40 分钟，真实 API 成本约 $7-15）
+npm test           # 检查一切健康
 ```
 
-**Windows (PowerShell)：**
+- `evolve` 用真实任务跑当前 harness，找出会出什么问题，提出修复，用 A/B 对比验证。证据支持就落到 `evolution/<分支>` —— **绝不直接进 main**。`git log <分支> -p` 看改动，满意再 merge。
+- 被拒绝是正常的（一次成功的测量），不留分支，工件留在 `evolution/runs/` 里可查。
+- `npm run evolve:dry` 用 mock 会话跑完整流程 —— 零 API 成本，检查管线用。
+
+### 部署细节
+
+部署把 hooks/rules/commands/agents 复制进 `~/.claude/`，并把钩子注册深合并进 `settings.json`（保留你的环境变量和权限）。质量门禁不过就拒绝部署。
 
 ```powershell
-.\deploy.ps1 -DryRun
-.\deploy.ps1 -Force
+.\deploy.ps1 -DryRun          # 预览
+.\deploy.ps1 -Force           # 部署
+.\deploy.ps1 -Force -PruneOrphans   # 顺带删除仓库已移除的线上文件
+npm run verify:deploy         # 确认线上 == 仓库（哈希级）
 ```
-
-部署脚本将 hooks、rules、commands、agents 复制到 `~/.claude/`，然后将钩子注册和 MCP 服务器配置**合并**到现有的 `settings.json`（保留环境变量、权限和插件配置）。
-
-部署后运行 `/harness-check` 验证。
 
 ### 模型路由
 
-SnowsHarness 通过 SnowsRouter（部署在 OpenWrt 路由器上）使用双层模型架构：
+走 SnowsRouter（OpenWrt 上）：`ANTHROPIC_MODEL=Classifier` 让每个请求智能选模型；`ANTHROPIC_BASE_URL` 指向路由器地址。
 
-| 角色     | 模型       | 配置                                       |
-| -------- | ---------- | ------------------------------------------ |
-| 主对话   | Classifier | `ANTHROPIC_MODEL: "Classifier"`            |
-| 子智能体 | Classifier | `CLAUDE_CODE_SUBAGENT_MODEL: "Classifier"` |
-| 快速模式 | GLM 5.1    | `ANTHROPIC_SMALL_FAST_MODEL: "glm-5.1"`    |
+---
 
-将 `ANTHROPIC_BASE_URL` 设为 SnowsRouter 端点地址。Classifier 模型名会触发智能模型选择。
+## 参考
 
-## 代码索引系统
+### 进化闭环，一步步
 
-灵感来自 [CodeGraph](https://github.com/colbymchenry/codegraph)，零外部依赖重新实现：
+```
+base 探针      用当前 harness 跑每个任务
+              （指纹缓存：harness+任务没变 ⇒ $0 复用）
+组装候选       把 ~/.claude 复制到临时目录
+提案          一个 Claude Code 会话读失败证据、改临时 harness、写提案
+门禁          候选 rules 必须符合字数预算 —— 不过就提前弃案
+候选探针       用候选 harness 跑同一批任务
+盲选 judge    独立会话比较匿名化产出（顺序随机；看不到 verify 结果与成本）
+采纳判定       仅当：无回退 且 没有 judge 明确偏好 base
+落地          进分支，等人审
+```
 
-| 组件                | 功能                                                                   |
-| ------------------- | ---------------------------------------------------------------------- |
-| **正则提取器**      | 支持 8 种语言：JS/TS、Python、Go、Rust、Java、C#、C/C++、CSS           |
-| **SQLite 知识图谱** | 符号（函数、类、方法）+ 关系（调用、包含、导入）+ FTS5 全文搜索        |
-| **MCP 服务器**      | 4 个工具：`code_search`、`code_explore`、`code_callers`、`code_impact` |
-| **自动索引**        | 会话启动时自动建索引，编辑文件时增量更新                               |
+任务在 `evolution/tasks/` —— 每个任务重放一个真实历史 bug：在一次性 worktree 里检出修复前的 commit、藏起验收测试、让模型干活、再覆盖回真测试执行。种子任务：`sr-001`（SnowsRouter）、`sh-001`（harness 自己）、`qb-001`（Quantbox）。加任务：复制 `evolution/tasks/_TEMPLATE/`。
 
-## 多机同步
+### 质量门禁
 
 ```bash
-git pull
-./deploy.sh --force   # Linux/macOS
-.\deploy.ps1 -Force   # Windows
+npm run gates:pre-commit   # 测试 + rules 字数预算 + TODO 棘轮
+npm run gates:release      # 以上 + 线上 == 仓库
 ```
+
+棘轮冻结 `TODO`/`FIXME` 计数，只拦新增（`scripts/baselines.json`；刻意收紧用 `--update-baseline`）。
+
+### 路由器集成
+
+评审标准只有一份（`evolution/rubric.md`），与 SnowsRouter 的 council judge 共用：
+
+```bash
+node evolution/bin/export-rubric.mjs   # PUT /admin/council 的 JSON payload
+```
+
+### 目录
+
+```
+hooks/  rules/  commands/  agents/   # harness 本体
+evolution/                           # 任务集、闭环、已采纳改动库
+scripts/                             # 部署校验、门禁、棘轮
+tests/                               # 101 个测试，npm test
+```
+
+### 钩子
+
+`action-guard`、`config-protection`、`secret-detect`、`output-size-warning`、`post-write-verify`、`track-written-files`、`suggest-compact`、`code-index-*`、`session-start`、`project-context`、`batch-format`、`session-end` —— 每个都有 stdin fixture 测试；完整清单见 `CLAUDE.md`。
+
+## 许可
+
+私有 —— 仅供个人使用。

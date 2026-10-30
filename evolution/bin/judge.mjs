@@ -9,9 +9,31 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { loadRubric } from "./export-rubric.mjs";
 
 const MAX_TURNS = 8;
 const TIMEOUT_MS = 300000;
+
+const FALLBACK_RUBRIC = `## Rubric
+Judge only how well each attempt fulfills the request:
+- Blocker: does not solve the problem, breaks existing behavior
+- High: solves the problem but with significant gaps or unhandled cases
+- Medium: solves the problem, minor gaps
+- Nitpick: solves the problem, style-only issues
+
+Do not reward length or confidence. If both attempts are equally good, say tie.`;
+
+// The rubric lives in evolution/rubric.md — the single source shared with the
+// router's council judge. Fall back to the inline default (with a warning)
+// so the judge never breaks just because a file went missing.
+export function rubricText() {
+  try {
+    return loadRubric();
+  } catch {
+    console.error("[judge] evolution/rubric.md missing — using built-in default rubric");
+    return FALLBACK_RUBRIC;
+  }
+}
 
 // Deterministic per-seed shuffle so one iteration's mapping is reproducible.
 export function anonymize(variants, seed) {
@@ -34,14 +56,7 @@ ${a}
 ## Attempt B
 ${b}
 
-## Rubric
-Judge only how well each attempt fulfills the request:
-- Blocker: does not solve the problem, breaks existing behavior
-- High: solves the problem but with significant gaps or unhandled cases
-- Medium: solves the problem, minor gaps
-- Nitpick: solves the problem, style-only issues
-
-Do not reward length or confidence. If both attempts are equally good, say tie.
+${rubricText()}
 
 Reply with ONLY a JSON object:
 {"pick": "A" | "B" | "tie", "scores": {"A": <0-4>, "B": <0-4>}, "reasons": "<one or two sentences>"}

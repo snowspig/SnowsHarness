@@ -12,7 +12,7 @@ import { hashHarness, makeKey, readCache, writeCache } from "./cache.mjs";
 import { parseProposal } from "./propose.mjs";
 import { anonymize } from "./judge.mjs";
 import { computeDiff, landOnBranch } from "./adopt.mjs";
-import { checkBudgets } from "../../scripts/verify-doc-budgets.mjs";
+import { runGates, resolveGates } from "../../scripts/verify-gates.mjs";
 
 const EVO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(EVO, "..");
@@ -96,14 +96,15 @@ function runRollout(taskDir, variant, harnessDir) {
 }
 
 // The candidate's rules must fit the budget; hooks are untouched by the
-// proposer so the repo's own test suite stays representative.
-function candidateGatesPass(staging) {
-  const { failures } = checkBudgets(path.join(staging, "rules"));
-  if (failures.length) {
-    for (const f of failures) console.error(`  [gate] ${f.file}: ${f.reason}`);
-    return false;
+// proposer so the repo's own test suite stays representative. The pre-evolve
+// gate set lives in the shared registry — one answer to "what must pass".
+async function candidateGatesPass(staging) {
+  const names = resolveGates("pre-evolve").map((g) => g.name);
+  const r = await runGates(names, undefined, { rulesDir: path.join(staging, "rules") });
+  for (const res of r.results) {
+    console.log(`  ${res.ok ? "ok  " : "FAIL"} ${res.name.padEnd(22)} ${res.message}`);
   }
-  return true;
+  return r.ok;
 }
 
 function appendLibrary(tasks, proposal, base, cand, cost) {
@@ -119,7 +120,7 @@ function appendLibrary(tasks, proposal, base, cand, cost) {
   fs.appendFileSync(exp, lines.join("\n"));
 }
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   const dry = argv.includes("--dry");
   const withIdx = argv.indexOf("--with-task");
@@ -204,7 +205,7 @@ function main() {
   }
 
   // 5. pre-probe gates on the candidate
-  const gateOk = candidateGatesPass(staging);
+  const gateOk = await candidateGatesPass(staging);
   if (!gateOk) {
     console.log("[evolve] candidate failed pre-probe gates — abandoning");
     fs.writeFileSync(path.join(iterDir, "decision.json"),

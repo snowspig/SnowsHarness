@@ -120,13 +120,13 @@ foreach ($comp in $Components) {
 
 # --- Test gate: refuse to deploy a broken harness ---
 if (Test-Path (Join-Path $RepoRoot "package.json") -PathType Leaf) {
-    Write-Status "Running hook tests before deploy..."
+    Write-Status "Running quality gates (pre-commit)..."
     if ($DryRun) {
-        Write-Status "Would run: npm test"
+        Write-Status "Would run: node scripts/verify-gates.mjs --mode pre-commit"
     } else {
-        npm test
+        node (Join-Path $RepoRoot "scripts\verify-gates.mjs") --mode pre-commit
         if ($LASTEXITCODE -ne 0) {
-            Write-Fail "Tests failed - deploy aborted. Fix or update tests first."
+            Write-Fail "Quality gates failed - deploy aborted. Fix or update first."
             exit 1
         }
     }

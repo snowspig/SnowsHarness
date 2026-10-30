@@ -119,11 +119,12 @@ done
 
 # Test gate: refuse to deploy a broken harness
 if [[ -f "$SCRIPT_DIR/package.json" ]]; then
-  log_status "Running hook tests before deploy..."
+  log_status "Running quality gates (pre-commit)..."
   if $DRY_RUN; then
-    log_status "Would run: npm test"
+    log_status "Would run: node scripts/verify-gates.mjs --mode pre-commit"
   else
-    npm test || { log_fail "Tests failed - deploy aborted."; exit 1; }
+    node "$SCRIPT_DIR/scripts/verify-gates.mjs" --mode pre-commit \
+      || { log_fail "Quality gates failed - deploy aborted."; exit 1; }
   fi
 fi
 

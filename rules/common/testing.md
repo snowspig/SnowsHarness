@@ -6,6 +6,7 @@
 - Each test should verify ONE thing.
 - Use descriptive test names that explain the expected behavior.
 - Arrange-Act-Assert (AAA) pattern for test structure.
+- Trust a green run only when tests exercised the code you changed.
 
 ## Python Testing
 - Framework: `pytest` (default)

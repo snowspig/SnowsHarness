@@ -9,6 +9,9 @@ project/
 └── README.md
 ```
 
+## Verify What You Test
+Check `module.__file__` points at the copy you edited before citing a green run — editable installs and sibling worktrees shadow your tree; scope with `PYTHONPATH=src`.
+
 ## Design Patterns
 
 ### Strategy Pattern

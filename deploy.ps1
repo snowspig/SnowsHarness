@@ -22,7 +22,8 @@
 
 param(
     [switch]$DryRun,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$PruneOrphans
 )
 
 $ErrorActionPreference = "Stop"
@@ -163,8 +164,19 @@ if ((Test-Path $RepoHookDir) -and (Test-Path (Join-Path $ClaudeDir "hooks"))) {
     $orphans = Get-ChildItem (Join-Path $ClaudeDir "hooks") -Recurse -File -Filter "*.js" |
         Where-Object { $repoHookNames -notcontains $_.Name }
     if ($orphans) {
-        Write-Warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused):"
-        $orphans | ForEach-Object { Write-Host "    $($_.Name)" -ForegroundColor Yellow }
+        if ($PruneOrphans) {
+            foreach ($o in $orphans) {
+                if ($DryRun) {
+                    Write-Status "Would remove orphan: $($o.Name)"
+                } else {
+                    Write-Warn "Removing orphan: $($o.Name)"
+                    Remove-Item $o.FullName -Force
+                }
+            }
+        } else {
+            Write-Warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused, or redeploy with -PruneOrphans):"
+            $orphans | ForEach-Object { Write-Host "    $($_.Name)" -ForegroundColor Yellow }
+        }
     }
 }
 

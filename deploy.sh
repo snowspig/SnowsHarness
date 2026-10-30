@@ -13,12 +13,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_DIR="$HOME/.claude"
 FORCE=false
 DRY_RUN=false
+PRUNE_ORPHANS=false
 
 # Parse arguments
 for arg in "$@"; do
   case "$arg" in
     --dry-run|-n) DRY_RUN=true ;;
     --force|-f)   FORCE=true ;;
+    --prune-orphans) PRUNE_ORPHANS=true ;;
     --help|-h)
       echo "Usage: $0 [--dry-run|--force]"
       echo "  --dry-run, -n   Preview what will change"
@@ -154,14 +156,21 @@ if [[ -f "$TEMPLATE_FILE" ]]; then
   fi
 fi
 
-# Orphan report: deployed hook files that no longer exist in the repo
+# Orphan report (and optional prune) for deployed hook files not in the repo
 if [[ -d "$SCRIPT_DIR/hooks" && -d "$CLAUDE_DIR/hooks" ]]; then
   ORPHANS=$(comm -23 \
     <(find "$CLAUDE_DIR/hooks" -name '*.js' -type f -exec basename {} \; | sort -u) \
     <(find "$SCRIPT_DIR/hooks" -name '*.js' -type f -exec basename {} \; | sort -u))
   if [[ -n "$ORPHANS" ]]; then
-    log_warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused):"
-    echo "$ORPHANS" | sed 's/^/    /'
+    if $PRUNE_ORPHANS; then
+      echo "$ORPHANS" | while read -r f; do
+        log_warn "Removing orphan: $f"
+        rm -f "$CLAUDE_DIR/hooks/$f"
+      done
+    else
+      log_warn "Orphaned hook files (in ~/.claude/hooks but not in repo - delete manually if unused, or redeploy with --prune-orphans):"
+      echo "$ORPHANS" | sed 's/^/    /'
+    fi
   fi
 fi
 

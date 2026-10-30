@@ -10,6 +10,11 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { loadRubric } from "./export-rubric.mjs";
+import { appendLedger } from "./rollout.mjs";
+
+const EVO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Tests inject their own ledger file via env so the real one stays clean.
+const LEDGER = process.env.SNOWS_EVOLVE_LEDGER || path.join(EVO, "ledger.jsonl");
 
 const MAX_TURNS = 8;
 const TIMEOUT_MS = 300000;
@@ -163,6 +168,26 @@ async function main() {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, JSON.stringify(verdict, null, 2) + "\n");
   console.log(`[judge] pick=${verdict.pick}`);
+
+  // The judge session costs real money — record it alongside the rollouts.
+  const costMatch = stdout.match(/"total_cost_usd":([\d.]+)/);
+  const taskId = path.basename(outFile).replace(/^judge-/, "").replace(/\.json$/, "");
+  appendLedger(LEDGER, {
+    task: taskId,
+    variant: "judge",
+    harness_dir: path.dirname(outFile),
+    verify_pass: false,
+    cost_usd: costMatch ? Number(costMatch[1]) : 0,
+    num_turns: null,
+    duration_s: null,
+    is_error: false,
+    timeout: false,
+    cost_exceeded: false,
+    session_id: null,
+    timestamp: new Date().toISOString(),
+    final_text: null,
+    verify_stderr_tail: "",
+  });
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

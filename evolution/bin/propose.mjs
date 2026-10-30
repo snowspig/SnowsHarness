@@ -7,6 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { appendLedger } from "./rollout.mjs";
+
+const EVO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Tests inject their own ledger file via env so the real one stays clean.
+const LEDGER = process.env.SNOWS_EVOLVE_LEDGER || path.join(EVO, "ledger.jsonl");
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MAX_TURNS = 30;
@@ -126,7 +131,27 @@ async function main() {
   const proposal = fs.existsSync(proposalPath) ? fs.readFileSync(proposalPath, "utf8") : "";
   const parsed = parseProposal(proposal);
   const costMatch = stdout.match(/"total_cost_usd":([\d.]+)/);
-  console.log(`[propose] timedOut=${timedOut} cost=$${costMatch ? costMatch[1] : "?"} proposal_ok=${parsed.ok}`);
+  const cost = costMatch ? Number(costMatch[1]) : 0;
+  console.log(`[propose] timedOut=${timedOut} cost=$${cost} proposal_ok=${parsed.ok}`);
+
+  // The proposal session costs real money — record it in the same ledger the
+  // rollouts use, so the iteration's total spend is visible in one place.
+  appendLedger(LEDGER, {
+    task: tasks.map((t) => t.id).join(","),
+    variant: "propose",
+    harness_dir: staging,
+    verify_pass: false,
+    cost_usd: cost,
+    num_turns: null,
+    duration_s: null,
+    is_error: timedOut,
+    timeout: timedOut,
+    cost_exceeded: false,
+    session_id: null,
+    timestamp: new Date().toISOString(),
+    final_text: null,
+    verify_stderr_tail: "",
+  });
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

@@ -8,6 +8,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { appendLedger } from "./rollout.mjs";
+import { BUDGETS } from "../../scripts/verify-doc-budgets.mjs";
 
 const EVO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Tests inject their own ledger file via env so the real one stays clean.
@@ -44,8 +45,25 @@ export function buildEvidence(tasks) {
   return parts.join("\n\n");
 }
 
-export function buildPrompt(tasks) {
+// Budget report the proposer works against: each rules file's current size
+// versus its hard cap. Budgets are real constraints — an addition must be
+// paid for by a cut (same file or another), or the pre-probe gate rejects it.
+export function budgetReport(stagingDir) {
+  const rulesDir = path.join(stagingDir, "rules");
+  const lines = [];
+  for (const [rel, max] of Object.entries(BUDGETS)) {
+    const p = path.join(rulesDir, rel);
+    const size = fs.existsSync(p) ? fs.readFileSync(p, "utf8").length : 0;
+    lines.push(`  rules/${rel}: ${size}/${max} (${max - size} bytes of headroom)`);
+  }
+  return lines.join("\n");
+}
+
+export function buildPrompt(tasks, stagingDir = null) {
   const evidence = buildEvidence(tasks);
+  const budget = stagingDir
+    ? `\nRules files are under a hard character budget. Current usage and headroom:\n${budgetReport(stagingDir)}\nAny addition must be paid for by cutting at least as many characters from the same or other rules files. If your change cannot fit, shrink it or don't propose it.\n`
+    : "";
   return `You are improving a Claude Code harness (rules, agents and commands) so that
 future sessions complete tasks more reliably. You are working inside a STAGED
 COPY of the harness — edit files here; the live harness is not affected.
@@ -53,7 +71,7 @@ COPY of the harness — edit files here; the live harness is not affected.
 Evidence from the current harness's own performance follows.
 
 ${evidence}
-
+${budget}
 ## Your job
 1. Find the behavioural gap the evidence shows (e.g. work left unfinished,
    claims that outrun the evidence, input shapes not handled).
@@ -122,7 +140,7 @@ async function main() {
   // keep this script independently runnable.
   const evidenceFile = path.join(staging, "evidence.json");
   const tasks = JSON.parse(fs.readFileSync(evidenceFile, "utf8"));
-  const prompt = buildPrompt(tasks);
+  const prompt = buildPrompt(tasks, staging);
   fs.writeFileSync(path.join(staging, "propose-prompt.txt"), prompt);
 
   const cmd = process.env.SNOWS_PROPOSE_CMD || "claude";

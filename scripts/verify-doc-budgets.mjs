@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BUDGETS = {
+export const BUDGETS = {
   "common/memory-palace.md": 1200,
   "python/patterns.md": 2000,
   "frontend/patterns.md": 1800,

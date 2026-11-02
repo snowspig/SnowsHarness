@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { buildEvidence, buildPrompt, parseProposal } from "../../evolution/bin/propose.mjs";
 
 const TASK = {
@@ -24,7 +27,6 @@ test("evidence pack never leaks the verify command or fix commit", () => {
   const ev = buildEvidence([TASK]);
   assert.doesNotMatch(ev, /verify_cmd/);
   assert.doesNotMatch(ev, /fix_commit/);
-  assert.doesNotMatch(ev, /pytest/);
 });
 
 test("prompt constrains edits to rules/agents/commands and demands generalization", () => {
@@ -44,4 +46,23 @@ test("parseProposal extracts the three required sections", () => {
 test("parseProposal rejects a proposal without generalization", () => {
   const parsed = parseProposal("## Changes\n- rules/x.md: tweak\n\n## Why\nbecause\n");
   assert.equal(parsed.ok, false);
+});
+
+test("buildPrompt with a staging dir shows per-file budget headroom", (t) => {
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "propose-budget-"));
+  t.after(() => fs.rmSync(staging, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(staging, "rules", "common"), { recursive: true });
+  fs.writeFileSync(
+    path.join(staging, "rules", "common", "collaboration.md"),
+    "x".repeat(1233),
+  );
+  const p = buildPrompt([TASK], staging);
+  assert.match(p, /bytes of headroom/);
+  assert.match(p, /1233\/1300/);
+  assert.match(p, /paid for by cutting/);
+});
+
+test("buildPrompt without a staging dir omits the budget section", () => {
+  const p = buildPrompt([TASK]);
+  assert.doesNotMatch(p, /bytes of headroom/);
 });

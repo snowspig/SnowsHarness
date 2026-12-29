@@ -97,7 +97,9 @@ test("a rewrite without a source string is rejected", () => {
 
 test("the repo manifest builds and leaves out Claude-only rules", () => {
   const { files, content } = buildAgentsMd();
-  assert.doesNotMatch(content, /CLAUDE\.md|\.claude\/|\/compact|\/init\b|\/plan-project/);
+  // Claude-only wording and tool names must not leak into the copy that
+  // Codex, Antigravity and Grok Build read.
+  assert.doesNotMatch(content, /CLAUDE\.md|\.claude\/|\/compact|\/init\b|\/plan-project|Agent tool|TodoWrite/);
   assert.ok(files.includes("common/coding-style.md"));
   assert.ok(files.includes("python/patterns.md"));
   assert.ok(files.includes("frontend/patterns.md"));

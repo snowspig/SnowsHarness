@@ -142,13 +142,17 @@ npm run settle:last       # 查看最近一次 settle 结果
 | 入口 | 检查内容 |
 |---|---|
 | `githooks/pre-commit` | 暂存区新增行的密钥扫描、rules 字数预算、TODO 棘轮、可移植 `AGENTS.md` 能否生成、`npm test` |
-| `githooks/pre-push` | 本次推送的所有提交做密钥扫描；推送的是当前 HEAD 时，再跑一遍 pre-commit 的其余检查 |
+| `githooks/pre-push` | 本次推送到该远程会新发布的提交做密钥扫描；推送的是当前 HEAD 时，再跑一遍 pre-commit 的其余检查 |
 | `scripts/settle-check.mjs` | 自分支起点以来的提交和未提交改动做密钥扫描，确认 git hooks 仍启用，并跑 pre-commit 的其余检查 |
 
 - 密钥扫描只报告文件、行号和类型，不输出密钥本身。有意放置的假值可以在同一行加 `snows-allow-secret`。
+- 扫描范围是新增的行、新增文件的完整内容，以及 git 不按文本比较的文件。UTF-16 编码的文本会先解码再扫描；无法解码的二进制文件和超过 2 MB 的文件会在结果里列为 skipped，不会被悄悄放过。它基于正则表达式，只能挡住常见的凭据格式。
+- pre-push 的扫描范围按被推送的那个远程计算。提交即使已经推到另一个远程，推到新的远程时仍会被扫描。
 - 测试和预算检查读取工作区。如果有未暂存的改动，pre-commit 会提示，但不会自动 stash。
 - Linux/macOS 要求 `githooks/` 下的文件可执行。`hooks:install` 会补上执行权限；在 Windows 上首次提交这两个文件时，先执行 `git update-index --chmod=+x githooks/pre-commit githooks/pre-push`，把执行权限写进仓库。
 - `core.hooksPath` 是相对路径。worktree 如果检出的是还不包含 `githooks/` 的旧提交，就没有这些检查。
+- 仓库如果已经设置了别的 `core.hooksPath`，或 `.git/hooks/` 里有自己的 hook，`hooks:install` 会拒绝执行，避免把它们悄悄关掉。确认后用 `npm run hooks:install -- --force`；原来的 `core.hooksPath` 会保存下来，`hooks:uninstall` 时恢复。
+- 这些脚本需要 Node.js 22 或更高版本。
 
 ### T3 Code 接入
 

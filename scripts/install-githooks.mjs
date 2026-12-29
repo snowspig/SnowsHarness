@@ -24,11 +24,26 @@ function mustGit(root, ...args) {
   return r.stdout.trim();
 }
 
+// "githooks", "./githooks" and the absolute path all point at the same place.
+function sameHooksPath(current, root) {
+  if (!current) return false;
+  const a = path.resolve(root, current);
+  const b = path.resolve(root, HOOKS_PATH);
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+// A forced install over a foreign hooksPath must be reversible: the previous
+// value is saved here and restored by uninstall.
+function savedHooksPath(root) {
+  const common = path.resolve(root, mustGit(root, "rev-parse", "--git-common-dir"));
+  return path.join(common, "snows-harness", "previous-hooks-path");
+}
+
 export function hooksStatus(root = REPO) {
   const r = git(root, "config", "--get", "core.hooksPath");
   const current = r.status === 0 ? r.stdout.trim() : null;
   const missing = HOOKS.filter((h) => !fs.existsSync(path.join(root, HOOKS_PATH, h)));
-  return { current, missing, installed: current === HOOKS_PATH && missing.length === 0 };
+  return { current, missing, installed: sameHooksPath(current, root) && missing.length === 0 };
 }
 
 function legacyHooks(root) {
@@ -41,24 +56,37 @@ function legacyHooks(root) {
 export function installHooks(root = REPO, { force = false } = {}) {
   const status = hooksStatus(root);
   if (status.missing.length > 0) throw new Error(`missing hook file(s): ${status.missing.join(", ")}`);
-  if (!force) {
-    if (status.current && status.current !== HOOKS_PATH) {
-      throw new Error(`core.hooksPath is already ${status.current}; rerun with --force to replace it`);
-    }
-    const legacy = legacyHooks(root);
-    if (!status.current && legacy.length > 0) {
-      throw new Error(`existing git hooks would be disabled: ${legacy.join(", ")}; rerun with --force to continue`);
-    }
+  const ours = sameHooksPath(status.current, root);
+  const replacing = !!status.current && !ours;
+  const legacy = status.current ? [] : legacyHooks(root);
+  if (!force && (replacing || legacy.length > 0)) {
+    if (replacing) throw new Error(`core.hooksPath is already ${status.current}; rerun with --force to replace it`);
+    throw new Error(`existing git hooks would be disabled: ${legacy.join(", ")}; rerun with --force to continue`);
   }
   for (const h of HOOKS) fs.chmodSync(path.join(root, HOOKS_PATH, h), 0o755);
-  if (status.current === HOOKS_PATH) return "up to date";
+  if (ours) return "up to date";
+  const notes = [];
+  if (replacing) {
+    const file = savedHooksPath(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, status.current);
+    notes.push(`previous value "${status.current}" saved; hooks:uninstall restores it`);
+  }
+  if (legacy.length > 0) notes.push(`bypassed legacy hooks: ${legacy.join(", ")}`);
   mustGit(root, "config", "--local", "core.hooksPath", HOOKS_PATH);
-  return `installed core.hooksPath=${HOOKS_PATH}`;
+  return `installed core.hooksPath=${HOOKS_PATH}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }
 
 export function uninstallHooks(root = REPO) {
   const { current } = hooksStatus(root);
-  if (current !== HOOKS_PATH) return "not installed";
+  if (!sameHooksPath(current, root)) return "not installed";
+  const file = savedHooksPath(root);
+  if (fs.existsSync(file)) {
+    const previous = fs.readFileSync(file, "utf8").trim();
+    fs.rmSync(file, { force: true });
+    mustGit(root, "config", "--local", "core.hooksPath", previous);
+    return `uninstalled; restored previous core.hooksPath=${previous}`;
+  }
   mustGit(root, "config", "--local", "--unset", "core.hooksPath");
   return "uninstalled";
 }
@@ -66,6 +94,10 @@ export function uninstallHooks(root = REPO) {
 function main() {
   const argv = process.argv.slice(2);
   const i = argv.indexOf("--root");
+  if (i >= 0 && !argv[i + 1]) {
+    console.error("usage: node scripts/install-githooks.mjs [--root <repo>] [--force] [--uninstall] [--check]");
+    process.exit(2);
+  }
   const root = i >= 0 ? path.resolve(argv[i + 1]) : REPO;
   try {
     if (argv.includes("--check")) {

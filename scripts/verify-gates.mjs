@@ -59,7 +59,10 @@ const run = (cmd, args, opts = {}) =>
   });
 
 export const BUILTIN_GATES = {
-  secretScan: async () => secretGate(scanStaged(REPO)),
+  secretScan: async () => {
+    const { findings, skipped } = scanStaged(REPO);
+    return secretGate(findings, skipped);
+  },
   portableRules: async () => {
     const { bytes } = buildAgentsMd({ root: REPO });
     return { ok: true, message: `portable AGENTS.md builds (${bytes} bytes)` };

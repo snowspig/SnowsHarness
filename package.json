@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Claude Code configuration harness — deployable rules/hooks/commands/agents",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\"",
     "verify:deploy": "node scripts/verify-deploy.mjs",

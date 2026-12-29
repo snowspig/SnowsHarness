@@ -27,7 +27,9 @@ export function resolveBase(root, base) {
     return { ref: base, sha };
   }
   const remoteHead = tryGit(root, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
-  const candidates = ["main", "master", remoteHead].filter(Boolean);
+  // The remote default branch first: a stale local main would hide the very
+  // commits this worktree is about to publish.
+  const candidates = [remoteHead, "main", "master"].filter(Boolean);
   for (const ref of candidates) {
     const sha = tryGit(root, ["merge-base", "HEAD", ref]);
     if (sha) return { ref, sha };
@@ -43,11 +45,13 @@ export function reportPath(root) {
 export async function settleCheck({ root = REPO, base, registry = BUILTIN_GATES, report = true } = {}) {
   const env = childEnv();
   const since = resolveBase(root, base);
-  const committed = since ? scanCommits(root, [`${since.sha}..HEAD`], env) : [];
-  const findings = [...committed, ...scanWorkspace(root, env)];
+  const committed = since ? scanCommits(root, [`${since.sha}..HEAD`], env) : { findings: [], skipped: [] };
+  const workspace = scanWorkspace(root, env);
+  const findings = [...committed.findings, ...workspace.findings];
+  const skipped = [...committed.skipped, ...workspace.skipped];
   const checks = {
     ...registry,
-    secretScan: async () => secretGate(findings),
+    secretScan: async () => secretGate(findings, skipped),
     githooks: async () => {
       const s = hooksStatus(root);
       return s.installed
@@ -82,7 +86,11 @@ export function lastSettle(root = REPO) {
   const file = reportPath(root);
   if (!fs.existsSync(file)) return null;
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  return lines.length ? JSON.parse(lines.at(-1)) : null;
+  // A torn line (crash mid-append) must not make --last unusable.
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    try { return JSON.parse(lines[i]); } catch { /* try the next line up */ }
+  }
+  return null;
 }
 
 function printEntry(e) {
@@ -102,6 +110,10 @@ async function main() {
     process.exit(e.ok ? 0 : 1);
   }
   const i = argv.indexOf("--base");
+  if (i >= 0 && !argv[i + 1]) {
+    console.error("usage: node scripts/settle-check.mjs [--base <ref>] [--no-report] [--last]");
+    process.exit(2);
+  }
   const report = !argv.includes("--no-report");
   const e = await settleCheck({ base: i >= 0 ? argv[i + 1] : undefined, report });
   printEntry(e);

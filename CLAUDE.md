@@ -76,11 +76,13 @@ Two-tier model architecture routed through SnowsRouter (deployed on OpenWrt at `
 
 `ANTHROPIC_MODEL` must be `"Classifier"` — this triggers SnowsRouter's model classification at `ANTHROPIC_BASE_URL`. Do not change to `"auto"` or a specific model name, as both bypass the router.
 
+For worker agents use the base name `glm`, not a versioned name: the actual version is set in SnowsRouter (`[versions.glm]`), so an upgrade needs no change here. A versioned alias such as `glm-5.1` goes through the classifier and is re-dispatched per prompt to whatever model it picks, and the literal `glm-5.4` is rejected by the deployed router (502).
+
 **Orchestrator agents** (SnowsRouter assigns model):
 
 - `quant-coordinator` — team lead, dispatches and synthesizes (`model: opus`)
 
-**Worker agents** (run on GLM 5.1):
+**Worker agents** (`model: glm` — the router's base route, resolved upstream to GLM 5.4 on 2026-12-29):
 
 - `planner`, `code-reviewer`, `debugger`, `test-runner`
 - `docs-generator`, `build-error-resolver`, `security-reviewer`

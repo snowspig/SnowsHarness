@@ -6,7 +6,7 @@ tools:
   - Glob
   - Grep
   - Bash
-model: glm-5.1
+model: glm
 ---
 
 # Security Reviewer Agent

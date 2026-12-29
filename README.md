@@ -38,6 +38,18 @@ Deploy copies hooks/rules/commands/agents into `~/.claude/` and deep-merges hook
 npm run verify:deploy         # confirm deployed == repo (hash level)
 ```
 
+### Other agents (Codex, Grok Build, Antigravity)
+
+The portable rules and skills can also be deployed to these agents:
+
+```bash
+npm run deploy:agents:dry   # preview
+npm run deploy:agents       # deploy rules and skills
+npm run verify:agents       # confirm deployed == repo (hash level)
+```
+
+Paths, MCP setup and what cannot be ported: [docs/multi-agent.md](docs/multi-agent.md).
+
 ### Model routing
 
 Through SnowsRouter (on OpenWrt): `ANTHROPIC_MODEL=Classifier` routes every request intelligently; set `ANTHROPIC_BASE_URL` to your router endpoint.
@@ -135,6 +147,18 @@ npm test           # 检查一切健康
 .\deploy.ps1 -Force -PruneOrphans   # 顺带删除仓库已移除的线上文件
 npm run verify:deploy         # 确认线上 == 仓库（哈希级）
 ```
+
+### 其他 agent（Codex、Grok Build、Antigravity）
+
+可移植的规则和 skills 也可以部署给这些 agent：
+
+```bash
+npm run deploy:agents:dry   # 预览
+npm run deploy:agents       # 部署规则和 skills
+npm run verify:agents       # 确认线上 == 仓库（哈希级）
+```
+
+部署路径、MCP 接入方式和不可移植的部分见 [docs/multi-agent.md](docs/multi-agent.md)。
 
 ### 模型路由
 

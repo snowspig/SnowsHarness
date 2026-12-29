@@ -40,6 +40,8 @@ npm run deploy:agents      # deploy dist/AGENTS.md and skills/
 npm run verify:agents      # deployed files == sources
 ```
 
+See `docs/multi-agent.md` for target paths, MCP setup and portability limits.
+
 ## Architecture
 
 Four layers, each with different token costs:

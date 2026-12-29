@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { buildAgentsMd, stripFrontmatter, MAX_BYTES } from "../../scripts/build-agents-md.mjs";
+
+const SCRIPT = fileURLToPath(new URL("../../scripts/build-agents-md.mjs", import.meta.url));
+
+function fixture(t, rules, manifest) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agents-md-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "portable"));
+  fs.writeFileSync(path.join(root, "portable", "manifest.json"), JSON.stringify(manifest));
+  for (const [rel, content] of Object.entries(rules)) {
+    const p = path.join(root, "rules", rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, content);
+  }
+  return root;
+}
+
+const cli = (root, ...args) =>
+  spawnSync(process.execPath, [SCRIPT, "--root", root, ...args], { encoding: "utf8" });
+
+test("strips leading YAML frontmatter only", () => {
+  assert.equal(stripFrontmatter("---\r\npaths: '**/*.py'\r\n---\r\n# Body\r\n"), "# Body\n");
+  assert.equal(stripFrontmatter("# Body\n\n---\n\nmore\n"), "# Body\n\n---\n\nmore\n");
+});
+
+test("builds scoped sections without frontmatter and skips excluded files", (t) => {
+  const root = fixture(
+    t,
+    {
+      "common/a.md": "# A\n",
+      "common/skip.md": "# Skip me\n",
+      "python/p.md": "---\npaths: ['*.py']\n---\n# Py\n",
+    },
+    {
+      include: [{ path: "common/*.md" }, { path: "python/*.md", scope: "Python only" }],
+      exclude: ["common/skip.md"],
+    },
+  );
+  const { content, files } = buildAgentsMd({ root });
+  assert.deepEqual(files, ["common/a.md", "python/p.md"]);
+  assert.match(content, /自动生成，勿手改，源为 rules\//);
+  assert.doesNotMatch(content, /Skip me|paths:/);
+  assert.ok(content.indexOf("> Python only") < content.indexOf("# Py"));
+});
+
+test("oversized output fails --check", (t) => {
+  const root = fixture(t, { "common/a.md": "x".repeat(MAX_BYTES) }, { include: ["common/*.md"] });
+  const r = cli(root, "--check");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /over the 24000-byte limit/);
+});
+
+test("a missing source fails --check", (t) => {
+  const root = fixture(t, { "common/a.md": "# A\n" }, { include: ["common/nope.md"] });
+  const r = cli(root, "--check");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /missing rules source: common\/nope\.md/);
+});
+
+test("--check writes nothing and a plain run writes dist/AGENTS.md", (t) => {
+  const root = fixture(t, { "common/a.md": "# A\n" }, { include: ["common/*.md"] });
+  const out = path.join(root, "dist", "AGENTS.md");
+  assert.equal(cli(root, "--check").status, 0);
+  assert.equal(fs.existsSync(out), false);
+  assert.equal(cli(root).status, 0);
+  assert.match(fs.readFileSync(out, "utf8"), /# A/);
+});
+
+test("the repo manifest builds and leaves out Claude-only rules", () => {
+  const { files } = buildAgentsMd();
+  assert.ok(files.includes("common/coding-style.md"));
+  assert.ok(files.includes("python/patterns.md"));
+  assert.ok(files.includes("frontend/patterns.md"));
+  for (const f of ["common/memory-palace.md", "harness-quality.md", "code-indexing.md"]) {
+    assert.ok(!files.includes(f), f);
+  }
+});

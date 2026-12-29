@@ -18,6 +18,8 @@ agents/      # Claude Code subagent definitions
 evolution/   # self-improvement loop, tasks, adopted-changes library
 scripts/     # verification, quality gates, ratchet, deploy helpers
 tests/       # node:test suites
+portable/    # manifest of rules/ files used for the portable global AGENTS.md
+dist/        # generated portable AGENTS.md (not committed)
 ```
 
 ## Commands

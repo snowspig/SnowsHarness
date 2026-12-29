@@ -29,6 +29,9 @@ Thumbs.db
 # Node
 node_modules/
 
+# Generated portable AGENTS.md
+dist/
+
 # Test artifacts
 test-integration.js
 

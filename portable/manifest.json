@@ -1,0 +1,19 @@
+{
+  "description": "Selects which rules/ files make up the portable global AGENTS.md. Paths are relative to rules/. A 'dir/*.md' entry picks up every markdown file directly in that directory.",
+  "include": [
+    { "path": "common/*.md" },
+    {
+      "path": "python/*.md",
+      "scope": "Scope: the following section applies only when working with Python files. (仅在处理 Python 文件时适用)"
+    },
+    {
+      "path": "frontend/*.md",
+      "scope": "Scope: the following section applies only when working with frontend files. (仅在处理前端文件时适用)"
+    }
+  ],
+  "exclude": [
+    "common/memory-palace.md",
+    "harness-quality.md",
+    "code-indexing.md"
+  ]
+}

@@ -5,6 +5,10 @@
 // Inline comments are stripped: "timeout_s: 900  # why" must yield the number
 // 900, not the string "900  # why" (which would silently NaN every numeric
 // gate downstream — timeout, cost budget).
+// Git commit-ish fields stay strings: an all-digit short hash with a leading
+// zero (0123456) would otherwise lose it and point at no commit.
+const STRING_KEYS = new Set(["id", "domain", "repo", "pre_commit", "fix_commit", "verify_cmd"]);
+
 export function parseTaskYaml(text) {
   const out = {};
   let currentList = null;
@@ -24,7 +28,7 @@ export function parseTaskYaml(text) {
       out[key] = currentList;
     } else {
       currentList = null;
-      out[key] = /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
+      out[key] = !STRING_KEYS.has(key) && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
     }
   }
   return out;

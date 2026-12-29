@@ -52,6 +52,19 @@ function expand(rulesDir, pattern) {
   return files;
 }
 
+// Claude keeps its own wording in rules/; only the portable copy is rewritten.
+// Entries that no longer match (after evolution edits a file) are skipped.
+export function applyRewrites(body, rewrites = []) {
+  let out = body;
+  for (const r of rewrites) {
+    if (typeof r.from !== "string" || !r.from || typeof r.to !== "string") {
+      throw new Error("each manifest rewrite needs a non-empty 'from' and a 'to' string");
+    }
+    out = out.split(r.from).join(r.to);
+  }
+  return out;
+}
+
 export function buildAgentsMd({ root = REPO, maxBytes = MAX_BYTES } = {}) {
   const manifestPath = path.join(root, "portable", "manifest.json");
   if (!fs.existsSync(manifestPath)) throw new Error(`missing manifest: ${manifestPath}`);
@@ -69,7 +82,9 @@ export function buildAgentsMd({ root = REPO, maxBytes = MAX_BYTES } = {}) {
     for (const rel of expand(rulesDir, pattern)) {
       if (excluded.has(rel) || files.includes(rel)) continue;
       files.push(rel);
-      bodies.push(stripFrontmatter(fs.readFileSync(path.join(rulesDir, rel), "utf8")).trim());
+      const body = stripFrontmatter(fs.readFileSync(path.join(rulesDir, rel), "utf8")).trim();
+      const rewrites = (manifest.rewrites ?? []).filter((r) => !r.file || r.file === rel);
+      bodies.push(applyRewrites(body, rewrites));
     }
     if (bodies.length === 0) continue;
     sections.push([...(scope ? [`> ${scope}`] : []), ...bodies].join("\n\n"));

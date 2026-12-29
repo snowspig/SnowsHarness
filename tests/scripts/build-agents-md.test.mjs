@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildAgentsMd, stripFrontmatter, MAX_BYTES } from "../../scripts/build-agents-md.mjs";
+import { applyRewrites, buildAgentsMd, stripFrontmatter, MAX_BYTES } from "../../scripts/build-agents-md.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/build-agents-md.mjs", import.meta.url));
 
@@ -73,8 +73,31 @@ test("--check writes nothing and a plain run writes dist/AGENTS.md", (t) => {
   assert.match(fs.readFileSync(out, "utf8"), /# A/);
 });
 
+test("rewrites change only the generated copy of the targeted file", (t) => {
+  const root = fixture(
+    t,
+    { "common/a.md": "Use CLAUDE.md\n", "common/b.md": "Keep CLAUDE.md\n" },
+    {
+      include: ["common/*.md"],
+      rewrites: [
+        { file: "common/a.md", from: "CLAUDE.md", to: "AGENTS.md" },
+        { file: "common/a.md", from: "no longer present", to: "x" },
+      ],
+    },
+  );
+  const { content } = buildAgentsMd({ root });
+  assert.match(content, /Use AGENTS\.md/);
+  assert.match(content, /Keep CLAUDE\.md/);
+  assert.equal(fs.readFileSync(path.join(root, "rules/common/a.md"), "utf8"), "Use CLAUDE.md\n");
+});
+
+test("a rewrite without a source string is rejected", () => {
+  assert.throws(() => applyRewrites("body", [{ from: "", to: "x" }]), /non-empty 'from'/);
+});
+
 test("the repo manifest builds and leaves out Claude-only rules", () => {
-  const { files } = buildAgentsMd();
+  const { files, content } = buildAgentsMd();
+  assert.doesNotMatch(content, /CLAUDE\.md|\.claude\/|\/compact|\/init\b|\/plan-project/);
   assert.ok(files.includes("common/coding-style.md"));
   assert.ok(files.includes("python/patterns.md"));
   assert.ok(files.includes("frontend/patterns.md"));

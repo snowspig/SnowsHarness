@@ -15,5 +15,12 @@
     "common/memory-palace.md",
     "harness-quality.md",
     "code-indexing.md"
+  ],
+  "rewriteNote": "Rewrites only the generated copy, in order. rules/ keeps its Claude Code wording.",
+  "rewrites": [
+    { "file": "common/collaboration.md", "from": ".claude/plan.md", "to": "a progress file under docs/" },
+    { "file": "common/collaboration.md", "from": "/compact", "to": "context compaction" },
+    { "file": "common/collaboration.md", "from": "(via `/init`, `/plan-project`, or manual)", "to": "(via the plan-project skill, another setup workflow, or manual)" },
+    { "file": "common/collaboration.md", "from": "CLAUDE.md", "to": "AGENTS.md" }
   ]
 }

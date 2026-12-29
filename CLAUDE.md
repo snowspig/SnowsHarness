@@ -1,10 +1,10 @@
+@AGENTS.md
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## What This Is
-
-SnowsHarness is a **Claude Code configuration harness** — a portable, deployable set of rules, hooks, commands, and agents that enhances Claude Code's behavior. It deploys to `~/.claude/` via platform-specific deploy scripts.
+Shared project guidance (overview, layout, commands, architecture, collaboration principles) is imported from `AGENTS.md`. This file keeps only the Claude Code-specific parts.
 
 ## Deploying
 
@@ -24,33 +24,7 @@ SnowsHarness is a **Claude Code configuration harness** — a portable, deployab
 
 The deploy script copies hooks, rules, commands, and agents into `~/.claude/`, then **merges** hook registrations into the existing `settings.json` (preserves env vars, permissions, and plugins). On Linux/macOS, `CLAUDE_CODE_USE_POWERSHELL_TOOL` is automatically set to `"0"`.
 
-**Do not commit `settings.json`** — it contains API keys. Use `settings.template.json` as the reference.
-
-## Architecture
-
-Four layers, each with different token costs:
-
-| Layer        | Location        | Loaded                     | Token Cost      |
-| ------------ | --------------- | -------------------------- | --------------- |
-| **Rules**    | `rules/*.md`    | Always in context          | ~12.5 KB resident |
-| **Hooks**    | `hooks/*.js`    | On trigger                 | Zero resident   |
-| **Commands** | `commands/*.md` | On invocation (`/command`) | Zero resident   |
-| **Agents**   | `agents/*.md`   | On dispatch                | Zero resident   |
-
-### Rules (behavioral guidance)
-
-Global markdown rules loaded into every session. Cover coding style, git workflow, testing, collaboration, file organization, code review standards, and a memory palace pointer. Located in `rules/common/`, `rules/frontend/`, `rules/python/`.
-
-### Component Cost Ledger
-
-| Component | Resident Cost | Exists Because | Remove When |
-|---|---|---|---|
-| `rules/*.md` (~12.5KB) | every session | models drift on style/testing/git discipline | native policy config ships |
-| memory-palace pointer | every session | cross-session memory protocol | native memory system |
-| hooks | on trigger only | mechanical guards models rationalize around | n/a (event-driven) |
-| commands, agents | on invoke/dispatch only | zero resident cost | unused for 2 quarters |
-
-Budgets are enforced: `npm run verify:docs` fails when rules exceed their per-file or total char budget — cut content, don't raise the cap.
+## Claude Harness Architecture
 
 ### Hooks (mechanical safety nets)
 
@@ -115,28 +89,12 @@ Two-tier model architecture routed through SnowsRouter (deployed on OpenWrt at `
 ## Key Conventions
 
 - Hooks read JSON from stdin and output warnings to stderr. Exit code 2 = block the operation, exit code 0 = allow.
-- Every component should document **why it exists** and **when it should be removed** (see `rules/harness-quality.md`).
-- Review the harness every 3 months or after major model upgrades — remove components that no longer provide value.
 - `settings.template.json` is the authoritative reference for hook registrations and config structure. The deploy script merges hooks from this template into the live `settings.json`.
 - **Deploy merge limitation**: the merge logic adds new matchers but does not reconcile hooks _within_ an existing matcher. If template adds a hook to an existing matcher group, manually add it to the deployed `settings.json`.
 
 ## Cross-Platform Compatibility
 
 All hooks are cross-platform Node.js. Path handling uses `os.homedir()` and forward-slash normalization throughout. The deploy scripts are platform-specific (`deploy.ps1` for Windows, `deploy.sh` for Linux/macOS) but produce equivalent results. The `settings.template.json` ships with `CLAUDE_CODE_USE_POWERSHELL_TOOL: "1"` (Windows default); the bash deploy script overrides this to `"0"` on Linux.
-
-## Collaboration Principles
-
-- Start from the original requirement and root problem, not from conventions or templates.
-- Do not assume the user knows exactly what they want — when motivation or goal is unclear, stop and discuss.
-- When the goal is clear but the chosen path is suboptimal, say so directly and suggest a better approach.
-- Always trace issues to root cause; never paper over problems, but match rigor to context.
-- Every decision must answer "why".
-- Output only what changes decisions; cut everything else.
-
-## Reference Materials
-
-- `docs/superpowers/` — superpowers plugin skill definitions
-- `references/` — external harness engineering references and pattern libraries
 
 ## Syncing Across Machines
 

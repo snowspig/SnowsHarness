@@ -17,6 +17,7 @@ commands/    # Claude Code slash commands
 agents/      # Claude Code subagent definitions
 evolution/   # self-improvement loop, tasks, adopted-changes library
 scripts/     # verification, quality gates, ratchet, deploy helpers
+githooks/    # git pre-commit and pre-push hooks that apply to every agent
 tests/       # node:test suites
 skills/      # portable skills (SKILL.md), deployed to the other agents
 portable/    # manifest of rules/ files used for the portable global AGENTS.md
@@ -27,9 +28,11 @@ dist/        # generated portable AGENTS.md (not committed)
 
 ```bash
 npm test                   # run the test suite
-npm run gates:pre-commit   # tests + rules doc budget + TODO ratchet
+npm run gates:pre-commit   # secret scan + tests + rules doc budget + TODO ratchet + portable AGENTS.md
 npm run gates:release      # that + deployed Claude config == repo
 npm run verify:docs        # rules char budget only
+npm run hooks:install      # run the gates on git commit and git push (once per clone)
+npm run settle:check       # final check of a worktree's committed and uncommitted work
 ```
 
 Other agents (Codex, Antigravity, Grok Build) get the portable rules and skills from a separate deployer:

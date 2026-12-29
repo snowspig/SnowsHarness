@@ -79,7 +79,9 @@ Tasks live in `evolution/tasks/` — each replays a real historical bug: checkou
 ### Quality gates
 
 ```bash
-npm run gates:pre-commit   # tests + rules doc budget + TODO ratchet
+npm run gates:pre-commit   # secret scan + tests + rules doc budget + TODO ratchet
+npm run hooks:install      # run those gates on every git commit and push
+npm run settle:check       # final check of a worktree (T3 Code settle action)
 npm run gates:release      # that + deployed == repo
 ```
 
@@ -187,7 +189,9 @@ base 探针      用当前 harness 跑每个任务
 ### 质量门禁
 
 ```bash
-npm run gates:pre-commit   # 测试 + rules 字数预算 + TODO 棘轮
+npm run gates:pre-commit   # 密钥扫描 + 测试 + rules 字数预算 + TODO 棘轮
+npm run hooks:install      # 每次 git commit / git push 自动运行这些检查
+npm run settle:check       # worktree 最终检查（T3 Code 的 settle 动作）
 npm run gates:release      # 以上 + 线上 == 仓库
 ```
 

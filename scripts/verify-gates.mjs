@@ -8,15 +8,42 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkBudgets } from "./verify-doc-budgets.mjs";
+import { buildAgentsMd } from "./build-agents-md.mjs";
 import { checkRatchet, updateBaseline } from "./ratchet.mjs";
+import { scanStaged, secretGate } from "./secret-scan.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const MODES = {
-  "pre-commit": ["hookTests", "docBudgets", "ratchet"],
+  "pre-commit": ["secretScan", "docBudgets", "ratchet", "portableRules", "hookTests"],
   "pre-evolve": ["candidateRulesBudget", "ratchet"],
-  "release": ["hookTests", "docBudgets", "ratchet", "verifyDeploy"],
+  "release": ["secretScan", "docBudgets", "ratchet", "portableRules", "hookTests", "verifyDeploy"],
 };
+
+// Git exports these to hooks. Tests create their own temporary repos, and an
+// inherited GIT_INDEX_FILE or GIT_DIR would point them at the real repository.
+const REPO_GIT_VARS = new Set([
+  "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
+  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
+  "GIT_NAMESPACE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+  "GIT_INTERNAL_SUPER_PREFIX", "GIT_CEILING_DIRECTORIES", "GIT_REFERENCE_BACKEND",
+]);
+
+// `git -c key=value commit` leaks config to the hook through these.
+const LEAKED_GIT_CONFIG = /^GIT_(CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)|AUTHOR_\w+|COMMITTER_\w+)$/;
+
+export function childEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => {
+    const key = k.toUpperCase();
+    return !REPO_GIT_VARS.has(key) && !LEAKED_GIT_CONFIG.test(key);
+  }));
+}
+
+export function testFailureDetails(stdout = "", stderr = "", error) {
+  const at = stdout.indexOf("failing tests:");
+  const body = at >= 0 ? stdout.slice(at) : stdout.slice(-6000);
+  return [error?.message, body.trim(), stderr.trim()].filter(Boolean).join("\n").slice(0, 12000);
+}
 
 // node is spawned WITHOUT a shell: process.execPath contains spaces on
 // Windows ("C:\Program Files\...") and cmd.exe cannot find an unquoted
@@ -26,13 +53,21 @@ const run = (cmd, args, opts = {}) =>
     encoding: "utf8",
     cwd: opts.cwd ?? REPO,
     timeout: opts.timeout ?? 600000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: childEnv(),
     shell: false,
   });
 
 export const BUILTIN_GATES = {
+  secretScan: async () => secretGate(scanStaged(REPO)),
+  portableRules: async () => {
+    const { bytes } = buildAgentsMd({ root: REPO });
+    return { ok: true, message: `portable AGENTS.md builds (${bytes} bytes)` };
+  },
   hookTests: async () => {
-    const r = run(process.execPath, ["--test", "tests/**/*.test.mjs"]);
-    return { ok: r.status === 0, message: r.status === 0 ? "npm test passed" : "npm test failed" };
+    const r = run(process.execPath, ["--test", "--test-reporter=spec", "tests/**/*.test.mjs"]);
+    if (r.status === 0) return { ok: true, message: "npm test passed" };
+    return { ok: false, message: "npm test failed", details: testFailureDetails(r.stdout ?? "", r.stderr ?? "", r.error) };
   },
   docBudgets: async (ctx) => {
     const rulesDir = ctx.rulesDir ?? path.join(REPO, "rules");
@@ -91,9 +126,21 @@ export async function runGates(names, registry = BUILTIN_GATES, ctx = {}) {
     } catch (e) {
       res = { ok: false, message: `gate threw: ${e.message}` };
     }
-    results.push({ name, ok: res.ok !== false, message: res.message ?? "" });
+    results.push({
+      name,
+      ok: res.ok !== false,
+      message: res.message ?? "",
+      ...(res.details ? { details: res.details } : {}),
+    });
   }
   return { ok: results.every((r) => r.ok), results };
+}
+
+export function printResults(results, log = console.log) {
+  for (const res of results) {
+    log(`  ${res.ok ? "ok  " : "FAIL"} ${res.name.padEnd(22)} ${res.message}`);
+    if (!res.ok && res.details) log(res.details.replace(/^/gm, "    "));
+  }
 }
 
 async function main() {
@@ -111,9 +158,7 @@ async function main() {
   const ctx = { rulesDir: get("--rules-dir") };
   const names = resolveGates(mode).map((g) => g.name);
   const r = await runGates(names, BUILTIN_GATES, ctx);
-  for (const res of r.results) {
-    console.log(`  ${res.ok ? "ok  " : "FAIL"} ${res.name.padEnd(22)} ${res.message}`);
-  }
+  printResults(r.results);
   console.log(r.ok ? `[gates] ${mode} passed` : `[gates] ${mode} failed`);
   process.exit(r.ok ? 0 : 1);
 }

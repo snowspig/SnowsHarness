@@ -1,0 +1,4 @@
+#!/bin/sh
+# Re-checks what is about to be published, including commits made with --no-verify.
+root=$(git rev-parse --show-toplevel) || exit 1
+exec node "$root/scripts/git-hook.mjs" pre-push "$@"

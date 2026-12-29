@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the shared harness gates before any commit. See docs/multi-agent.md.
+root=$(git rev-parse --show-toplevel) || exit 1
+exec node "$root/scripts/git-hook.mjs" pre-commit

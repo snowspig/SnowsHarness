@@ -13,6 +13,7 @@ npm run verify:agents      # 按哈希确认已部署文件 == 源文件
 ## 工作方式
 
 - **规则**：`scripts/build-agents-md.mjs` 按 `portable/manifest.json` 从 `rules/` 生成 `dist/AGENTS.md`。`rules/` 仍是唯一来源，进化闭环修改 `rules/` 后重新部署即可。
+- **措辞替换**：manifest 中的 `rewrites` 只改写生成结果里的 Claude 专属措辞（如 `CLAUDE.md` → `AGENTS.md`），`rules/` 原文不变。进化闭环改掉原文后，对应的替换会自然失效，由 `tests/scripts/build-agents-md.test.mjs` 检查生成结果里是否又出现 Claude 专属词。
 - **Skills**：源文件在仓库根 `skills/<name>/SKILL.md`，一份源文件部署到多个 agent。
 - **所有权**：已部署文件和哈希记录在 `~/.snows-harness/agents-manifest.json`。目标文件不属于本部署器或被用户改过时，先备份为 `<file>.bak-<timestamp>` 再覆盖。
 - **清理**：`--prune` 只删除清单中记录、且源文件已删除的 skill 文件。用户改过的文件会保留并提示。
@@ -25,7 +26,7 @@ npm run verify:agents      # 按哈希确认已部署文件 == 源文件
 | Agent | 全局规则 | 全局 skills |
 |---|---|---|
 | Codex | `~/.codex/AGENTS.md` | `~/.agents/skills/` |
-| Grok Build（Cursor 系） | 无文件入口，需要手动粘贴到 User Rules | `~/.agents/skills/`（与 Codex 共用） |
+| Grok Build（Cursor 系） | 本地插件 `~/.cursor/plugins/local/snows-harness/rules/snows-harness.mdc` | `~/.agents/skills/`（与 Codex 共用） |
 | Antigravity | `~/.gemini/AGENTS.md` | `~/.gemini/config/skills/` |
 
 ### Codex
@@ -39,9 +40,11 @@ npm run verify:agents      # 按哈希确认已部署文件 == 源文件
 
 - 用户级 skills 目录有 `~/.agents/skills/` 和 `~/.cursor/skills/`。官方文档说明只有 `~/.agents/skills/` 同时被 Agents Window 和 Terminal UI 读取：https://docs.grok.com/build/agents-window/skills
 - 因此 Grok Build 与 Codex 共用 `~/.agents/skills/`，部署器只写一份，避免每个 skill 重复出现。
-- 全局规则通过 Customize → Rules 中的 User Rules 设置，没有对应的配置文件：https://docs.grok.com/build/agents-window/rules
-- 需要手动把 `dist/AGENTS.md` 的内容粘贴到 User Rules。以后 `rules/` 有改动，需要重新运行 `npm run build:agents-md` 并再次粘贴。
-- User Rules 保存在 Grok Build 账号或应用设置中。通过 T3 Code 使用时，请确认会话确实加载了这些规则。
+- User Rules 保存在 Customize → Rules 中，没有可写的配置文件：https://docs.grok.com/build/agents-window/rules
+- 部署器改为写入本地插件 `~/.cursor/plugins/local/snows-harness/`，其中 `.cursor-plugin/plugin.json` 声明 `rules/snows-harness.mdc`。该规则设置了 `alwaysApply: true`，正文就是 `dist/AGENTS.md`：https://docs.grok.com/build/agents-window/plugins
+- T3 Code 启动 Grok Build 时启用了 `plugins` 配置来源，内置的 Cursor SDK 会把这条规则作为全局规则加载。插件必须是真实文件，指向插件目录之外的符号链接会被跳过。
+- 本地插件在编辑器、旧版 CLI（`cursor-agent`）和 T3 Code 的 Cursor 运行时中加载。新开的会话才会读到更新。Grok Build Terminal UI（`grok`，使用 `~/.grok/plugins/`）和托管的 Cloud Agents 不读取这个目录。Enterprise 管理员也可以关闭本地插件导入。
+- 如果之前已经把同样的内容粘贴进 User Rules，请删掉那一份，避免规则重复。
 
 ### Antigravity
 
@@ -57,7 +60,7 @@ npm run verify:agents      # 按哈希确认已部署文件 == 源文件
 | 能力 | Claude Code | Codex | Grok Build | Antigravity | 本仓库的处理 |
 |---|---|---|---|---|---|
 | 项目规则 | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md`、`.cursor/rules/*.mdc` | `AGENTS.md`、`GEMINI.md`、`.agents/rules/*.md` | 仓库根 `AGENTS.md` 放共享内容，`CLAUDE.md` 用 `@AGENTS.md` 引入 |
-| 全局规则 | `~/.claude/rules/` | `~/.codex/AGENTS.md` | User Rules（界面设置） | `~/.gemini/AGENTS.md` | Claude 由 `deploy.ps1` 部署；Codex 和 Antigravity 由 `deploy-agents` 部署生成的 `dist/AGENTS.md`；Grok 手动粘贴 |
+| 全局规则 | `~/.claude/rules/` | `~/.codex/AGENTS.md` | User Rules（界面设置）或本地插件规则 | `~/.gemini/AGENTS.md` | Claude 由 `deploy.ps1` 部署；其余三者由 `deploy-agents` 部署生成的 `dist/AGENTS.md`，Grok Build 以本地插件规则的形式写入 |
 | Skills | `~/.claude/skills/` | `~/.agents/skills/` | `~/.agents/skills/`、`~/.cursor/skills/` | `~/.gemini/config/skills/` | `skills/` 部署到后三者；Claude 部署不变 |
 | MCP | `mcpServers` | `config.toml` 中的 `mcp_servers` | `.cursor/mcp.json` | `~/.gemini/config/mcp_config.json` | 不写各 agent 配置，统一由 T3 Code 注入 |
 | Hooks | `settings.json` 中注册 | `~/.codex/hooks.json` | `~/.cursor/hooks.json`、`.cursor/hooks.json` | `.agents/hooks.json`、`~/.gemini/config/hooks.json` | 仅 Claude；其余见下文后续候选 |
@@ -124,6 +127,46 @@ Claude Code 会话已经通过 `settings.template.json` 加载 `snows-index`。�
 
 `action-guard` 和 `secret-detect` 是后续移植候选，移植时需要适配各自的工具名、载荷格式和返回格式。
 
+## 与 agent 无关的检查
+
+每个 agent 最终都要通过 git 提交代码，所以这一层检查对四个 agent 一样生效。
+
+```bash
+npm run hooks:install     # 设置本仓库 core.hooksPath=githooks
+npm run hooks:check       # 确认已启用
+npm run hooks:uninstall   # 关闭
+npm run settle:check      # 检查当前 worktree 的全部改动
+npm run settle:last       # 查看最近一次 settle 结果
+```
+
+| 入口 | 检查内容 |
+|---|---|
+| `githooks/pre-commit` | 暂存区新增行的密钥扫描、rules 字数预算、TODO 棘轮、可移植 `AGENTS.md` 能否生成、`npm test` |
+| `githooks/pre-push` | 本次推送的所有提交做密钥扫描；推送的是当前 HEAD 时，再跑一遍 pre-commit 的其余检查 |
+| `scripts/settle-check.mjs` | 自分支起点以来的提交和未提交改动做密钥扫描，确认 git hooks 仍启用，并跑 pre-commit 的其余检查 |
+
+- 密钥扫描只报告文件、行号和类型，不输出密钥本身。有意放置的假值可以在同一行加 `snows-allow-secret`。
+- 测试和预算检查读取工作区。如果有未暂存的改动，pre-commit 会提示，但不会自动 stash。
+- Linux/macOS 要求 `githooks/` 下的文件可执行。`hooks:install` 会补上执行权限；在 Windows 上首次提交这两个文件时，先执行 `git update-index --chmod=+x githooks/pre-commit githooks/pre-push`，把执行权限写进仓库。
+- `core.hooksPath` 是相对路径。worktree 如果检出的是还不包含 `githooks/` 的旧提交，就没有这些检查。
+
+### T3 Code 接入
+
+在 T3 Code 的 SnowsHarness 项目动作中添加：
+
+| 名称 | 命令 | 触发 |
+|---|---|---|
+| Install harness hooks | `node scripts/install-githooks.mjs` | `runOnWorktreeCreate`，并等待它执行完（`async: false`） |
+| Harness settle check | `node scripts/settle-check.mjs` | `runOnSettle` |
+
+本机安装的 T3 Code 有以下限制：
+
+- `runOnSettle` 在线程被 settle（归档到已完成）时运行，不是每轮对话结束时运行；没有独立 worktree 的线程会跳过。
+- 输出只留在 T3 的终端里，不会回传给 agent，失败也不会阻止 settle。因此结果会追加写入仓库 git 公共目录下的 `snows-harness/settle.jsonl`，之后可以用 `npm run settle:last` 查看。
+- 只有当 worktree 的起点提交包含这些脚本时才能生效。新 worktree 默认从远程默认分支创建，所以应在这些改动合并并推送之后再启用默认 worktree 模式。
+
+`git commit --no-verify` 可以跳过 pre-commit。pre-push 和 settle 会再查一次被绕过的提交，但 pre-push 本身也能被跳过。在 agent 内部拦截 `--no-verify` 需要各 agent 的 hooks 适配器，留到后续阶段。要做到无法绕过，还需要远程仓库的 CI 或分支保护。
+
 ## Skills 来源
 
 - 从 `zcode-plugin/skills/` 复制：`code-review-checklist`、`memory-palace`、`performance-guidelines`、`testing-guidelines`。原目录保留。
@@ -134,7 +177,7 @@ Claude Code 会话已经通过 `settings.template.json` 加载 `snows-index`。�
 
 - `zcode-plugin/skills` 与 `skills/` 去重，改为由构建复制。
 - `skills/memory-palace` 仍是 ZCode 版本的说明和路径，需要改成通用写法。
-- 清理 `rules/common/collaboration.md` 中的 Claude 专属措辞（`CLAUDE.md`、`.claude/plan.md`、`/compact`、`/plan-project`），或在生成时做映射。
+- 在各 agent 的 hooks 适配器中拦截 `git commit --no-verify`、`git commit -n` 和改写 `core.hooksPath` 的命令。
 - `agents/*.md` 转换为各 agent 的 subagent 格式。
 - `action-guard` / `secret-detect` 移植到 Antigravity / Cursor hooks。
 - MCP 接入 T3 后，考虑把 `rules/code-indexing.md` 加入 portable manifest。

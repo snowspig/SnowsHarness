@@ -1,10 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MODES, resolveGates, runGates } from "../../scripts/verify-gates.mjs";
+import { MODES, childEnv, resolveGates, runGates, testFailureDetails } from "../../scripts/verify-gates.mjs";
+
+test("childEnv drops the repository variables git passes to hooks", () => {
+  const env = childEnv({ GIT_INDEX_FILE: ".git/index", GIT_DIR: ".git", PATH: "p", GIT_CONFIG_NOSYSTEM: "1" });
+  assert.deepEqual(env, { PATH: "p", GIT_CONFIG_NOSYSTEM: "1" });
+});
+
+test("a failing test run keeps the failing test details", async () => {
+  const details = testFailureDetails("ok one\n✖ failing tests:\nboom\n");
+  assert.equal(details, "failing tests:\nboom");
+  assert.equal(testFailureDetails("", "", new Error("spawn failed")), "spawn failed");
+  const r = await runGates(["t"], { t: async () => ({ ok: false, message: "m", details }) });
+  assert.equal(r.results[0].details, details);
+});
 
 test("MODES define the three documented modes", () => {
   assert.deepEqual(Object.keys(MODES).sort(), ["pre-commit", "pre-evolve", "release"]);
   assert.ok(MODES["pre-commit"].includes("hookTests"));
+  assert.ok(MODES["pre-commit"].includes("secretScan"));
   assert.ok(MODES["pre-evolve"].includes("candidateRulesBudget"));
   assert.ok(MODES["release"].includes("verifyDeploy"));
 });

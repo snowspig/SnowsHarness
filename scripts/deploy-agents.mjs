@@ -17,16 +17,32 @@ import { buildAgentsMd, writeAgentsMd } from "./build-agents-md.mjs";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MANIFEST = ".snows-harness/agents-manifest.json";
 
+// Grok Build's User Rules have no file. A local plugin can carry an always-on rule,
+// and T3 Code's Cursor runtime loads plugins from this directory.
+const GROK_PLUGIN = ".cursor/plugins/local/snows-harness";
+
 export const TARGETS = {
   codex: { rules: ".codex/AGENTS.md", skills: ".agents/skills" },
   // ~/.gemini/AGENTS.md is read by every Antigravity surface and is the file T3 Code carries into its profile.
   antigravity: { rules: ".gemini/AGENTS.md", skills: ".gemini/config/skills" },
-  // Shared with Codex: Grok Build reads ~/.agents/skills, so a second copy would duplicate every skill.
-  grok: { rules: null, skills: ".agents/skills" },
+  // Skills are shared with Codex: Grok Build reads ~/.agents/skills, so a second copy would duplicate every skill.
+  grok: {
+    rules: `${GROK_PLUGIN}/rules/snows-harness.mdc`,
+    plugin: `${GROK_PLUGIN}/.cursor-plugin/plugin.json`,
+    skills: ".agents/skills",
+  },
 };
 
-export const GROK_RULES_HINT =
-  "请把 dist/AGENTS.md 内容粘到 Grok Build 设置 → Rules → User Rules（当前文档位置：Customize → Rules → User Rules）。";
+const GROK_PLUGIN_MANIFEST = JSON.stringify({
+  name: "snows-harness",
+  displayName: "SnowsHarness",
+  description: "SnowsHarness portable rules, generated from rules/ by npm run deploy:agents.",
+  version: "1.0.0",
+  rules: ["rules/snows-harness.mdc"],
+}, null, 2) + "\n";
+
+export const toGrokRule = (content) =>
+  `---\ndescription: SnowsHarness portable rules\nalwaysApply: true\n---\n\n${content}`;
 
 export const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 export const agentsHome = (env = process.env) => path.resolve(env.SNOWS_AGENTS_HOME || os.homedir());
@@ -76,8 +92,13 @@ export function desiredFiles(root, targets) {
     if (!files.has(rel)) files.set(rel, { rel, source, data, hash: sha256(data) });
   };
   for (const t of targets) {
-    const { rules, skills: dir } = TARGETS[t];
-    if (rules) add(rules, "dist/AGENTS.md", Buffer.from(content, "utf8"));
+    const { rules, plugin, skills: dir } = TARGETS[t];
+    if (plugin) {
+      add(plugin, "grok-plugin-manifest", Buffer.from(GROK_PLUGIN_MANIFEST, "utf8"));
+      add(rules, "dist/AGENTS.md", Buffer.from(toGrokRule(content), "utf8"));
+    } else {
+      add(rules, "dist/AGENTS.md", Buffer.from(content, "utf8"));
+    }
     for (const s of skills) add(`${dir}/${s.rel}`, s.source, s.data);
   }
   return { content, files };
@@ -86,7 +107,7 @@ export function desiredFiles(root, targets) {
 function ownersOf(rel) {
   if (typeof rel !== "string" || rel.split("/").some((s) => s === ".." || s === "." || s === "" || s.includes("\\"))) return [];
   return Object.entries(TARGETS)
-    .filter(([, t]) => rel === t.rules || rel.startsWith(`${t.skills}/`))
+    .filter(([, t]) => rel === t.rules || rel === t.plugin || rel.startsWith(`${t.skills}/`))
     .map(([name]) => name);
 }
 
@@ -211,7 +232,6 @@ function apply(root, home, content, manifest, actions, log) {
 }
 
 function notices(home, targets, log) {
-  if (targets.includes("grok")) log(`[grok] 全局规则无法写成文件：${GROK_RULES_HINT}`);
   if (targets.includes("codex")) {
     const override = abs(home, ".codex/AGENTS.override.md");
     if (fs.existsSync(override)) log(`[codex] warning: ${override} takes precedence over ~/.codex/AGENTS.md`);

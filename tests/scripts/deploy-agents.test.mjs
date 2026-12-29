@@ -53,9 +53,17 @@ test("force writes the verified paths", (t) => {
   assert.equal(read(at(".agents/skills/alpha/SKILL.md")), skill);
   assert.equal(read(at(".gemini/config/skills/alpha/SKILL.md")), skill);
   assert.equal(fs.existsSync(at(".claude")), false);
-  assert.match(r.stdout, /User Rules/);
+  const plugin = ".cursor/plugins/local/snows-harness";
+  const pluginManifest = JSON.parse(read(at(`${plugin}/.cursor-plugin/plugin.json`)));
+  assert.equal(pluginManifest.name, "snows-harness");
+  assert.deepEqual(pluginManifest.rules, ["rules/snows-harness.mdc"]);
+  assert.equal(
+    read(at(`${plugin}/rules/snows-harness.mdc`)),
+    `---\ndescription: SnowsHarness portable rules\nalwaysApply: true\n---\n\n${agents}`,
+  );
   const manifest = JSON.parse(read(at(".snows-harness/agents-manifest.json")));
   assert.deepEqual(manifest.files[".agents/skills/alpha/SKILL.md"].targets, ["codex", "grok"]);
+  assert.deepEqual(manifest.files[`${plugin}/.cursor-plugin/plugin.json`].targets, ["grok"]);
   assert.equal(verify().status, 0);
 });
 
@@ -64,6 +72,7 @@ test("--target limits the deploy", (t) => {
   assert.equal(deploy("--force", "--target", "codex").status, 0);
   assert.ok(fs.existsSync(at(".codex/AGENTS.md")));
   assert.equal(fs.existsSync(at(".gemini")), false);
+  assert.equal(fs.existsSync(at(".cursor")), false);
   assert.equal(verify("--target", "codex").status, 0);
   assert.notEqual(verify("--target", "antigravity").status, 0);
   assert.notEqual(deploy("--force", "--target", "claude").status, 0);

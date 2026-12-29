@@ -32,6 +32,14 @@ npm run gates:release      # that + deployed Claude config == repo
 npm run verify:docs        # rules char budget only
 ```
 
+Other agents (Codex, Antigravity, Grok Build) get the portable rules and skills from a separate deployer:
+
+```bash
+npm run deploy:agents:dry  # preview
+npm run deploy:agents      # deploy dist/AGENTS.md and skills/
+npm run verify:agents      # deployed files == sources
+```
+
 ## Architecture
 
 Four layers, each with different token costs:

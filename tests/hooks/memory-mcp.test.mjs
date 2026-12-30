@@ -47,6 +47,26 @@ test("a non-git directory is its own project", (t) => {
   assert.equal(resolveProjectRoot(dir), path.resolve(dir));
 });
 
+// Acceptance finding 2026-12-30: in some agents' MCP launch environments
+// (observed with Antigravity) no git binary is reachable, so resolution must
+// read .git directly instead of spawning git.
+test("resolveProjectRoot works without git on PATH and from a worktree subdirectory", (t) => {
+  const { root, git, write, commit } = makeRepo(t);
+  write("sub/dir/file.txt", "x\n");
+  commit("subdir");
+  const wt = `${root}-wt2`;
+  git("worktree", "add", wt, "-b", "feature2");
+  t.after(() => fs.rmSync(wt, { recursive: true, force: true }));
+  const saved = process.env.PATH;
+  process.env.PATH = path.join(root, "no-git-here");
+  try {
+    assert.equal(resolveProjectRoot(path.join(wt, "sub", "dir")), root);
+    assert.equal(resolveProjectRoot(path.join(root, "sub", "dir")), root);
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
 test("memoryRecall explains an empty store and lists saved memories", async (t) => {
   const home = tmp(t, "mem-home-");
   const project = tmp(t, "mem-proj-");

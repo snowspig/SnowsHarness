@@ -6,7 +6,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { ALLOW_MARKER, scanLine } from "../scripts/secret-scan.mjs";
 
 export const MAX_FILES = 60;
@@ -24,31 +23,47 @@ export function projectSlug(projectRoot) {
   return projectRoot.replace(/[^A-Za-z0-9]/g, "-");
 }
 
-function gitOut(cwd, args, env) {
-  return execFileSync("git", ["-C", cwd, ...args], {
-    encoding: "utf8",
-    env,
-    stdio: ["ignore", "pipe", "ignore"],
-  }).trim();
+function readText(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+// The checkout that owns the .git entry found at `root`. In a linked worktree
+// .git is a file holding "gitdir: <dir>", and <dir>/commondir names the .git
+// directory shared with the main checkout.
+function mainCheckoutOf(root) {
+  const dotGit = path.join(root, ".git");
+  if (fs.statSync(dotGit).isDirectory()) return root;
+  const match = /^gitdir:\s*(.+)$/m.exec(readText(dotGit) ?? "");
+  if (!match) return root;
+  const gitDir = path.resolve(root, match[1].trim());
+  const commonDirRef = readText(path.join(gitDir, "commondir"));
+  if (commonDirRef === null) return root; // a separate git dir, not a linked worktree
+  const commonDir = path.resolve(gitDir, commonDirRef.trim());
+  return path.basename(commonDir) === ".git" ? path.dirname(commonDir) : root;
 }
 
 // The main checkout, not the cwd: T3 worktrees live outside the repo and must
-// share the main checkout's memory.
-export function resolveProjectRoot(cwd, { env = process.env } = {}) {
-  const base = path.resolve(cwd);
-  try {
-    let common;
+// share the main checkout's memory. Reads .git directly and never spawns git:
+// some agents start MCP servers in an environment where no git binary is
+// reachable, and a failed lookup would silently split the memory by worktree.
+export function resolveProjectRoot(cwd) {
+  const start = path.resolve(cwd);
+  let dir = start;
+  for (;;) {
+    let hasGitEntry = true;
     try {
-      common = gitOut(base, ["rev-parse", "--path-format=absolute", "--git-common-dir"], env);
+      fs.accessSync(path.join(dir, ".git"));
     } catch {
-      common = gitOut(base, ["rev-parse", "--git-common-dir"], env);
+      hasGitEntry = false;
     }
-    if (!common) return base;
-    common = path.resolve(base, common);
-    const parent = path.dirname(common);
-    return path.basename(common) === ".git" && parent !== common ? parent : base;
-  } catch {
-    return base;
+    if (hasGitEntry) return mainCheckoutOf(dir);
+    const parent = path.dirname(dir);
+    if (parent === dir) return start;
+    dir = parent;
   }
 }
 

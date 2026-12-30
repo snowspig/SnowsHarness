@@ -21,7 +21,7 @@
 
 - 存储 = Claude 原生记忆目录 `~/.claude/projects/<slug>/memory/`（`MEMORY.md` 索引 + 一条记忆一个 `.md` 文件带 frontmatter）。单一事实来源，Claude 原生注入与 MCP 工具读写同一批文件。
 - **项目定位**（从服务进程的 cwd 出发）:
-  1. `git rev-parse --path-format=absolute --git-common-dir` → 取父目录 = 主 worktree 根（worktree 线程因此共享主仓库的记忆）。git 不可用或输出相对路径时按 cwd 解析，仍失败则用 cwd 本身。
+  1. 从 cwd 逐级向上找到含 `.git` 的目录。`.git` 是目录 → 该目录即项目根。`.git` 是文件（链接 worktree，T3 的 worktree 属于此类）→ 读取其中的 `gitdir:` 路径，再读该目录下的 `commondir`，其父目录即主 worktree 根（worktree 线程因此共享主仓库的记忆）。**全程只读文件，不调用 git**：验收时发现 Antigravity 启动 MCP 的环境里 git 不可达，依赖 git 会静默回退成"每个 worktree 一份记忆"（2026-12-30 修复，`resolveProjectRoot works without git on PATH` 测试守护）。找不到 `.git` 则用 cwd 本身。
   2. 非 git 目录 → 用 cwd 本身。
   3. slug = 主根路径按上述规则归一化（斜杠、冒号、点一律变 `-`，与路径分隔符无关）；目录查找顺序：精确匹配 → 大小写不敏感匹配（兼容 `d:` / `D:` 两种启动路径）→ 都没有则在首次 `memory_save` 时创建（`memory_recall` 不创建任何目录）。
 - 工具返回值第一行带上解析出的项目根与条目数，让调用方能发现"存到哪个项目去了"。

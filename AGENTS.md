@@ -12,7 +12,7 @@ SnowsHarness is a **Claude Code configuration harness** — a portable, deployab
 
 ```
 rules/       # behavioral guidance; the single source of truth for rules
-hooks/       # Claude Code lifecycle hooks (Node.js)
+hooks/       # Claude Code lifecycle hooks and MCP servers (Node.js)
 commands/    # Claude Code slash commands
 agents/      # Claude Code subagent definitions
 evolution/   # self-improvement loop, tasks, adopted-changes library

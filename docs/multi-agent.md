@@ -78,7 +78,7 @@ npm run verify:agents      # 按哈希确认已部署文件 == 源文件
 
 ## MCP
 
-MCP 统一由 T3 Code 注入，本仓库不为任何其他 agent 写 MCP 配置。在 T3 Code 的 **Settings → Tools** 中添加 code-index：
+MCP 统一由 T3 Code 注入，本仓库不为任何其他 agent 写 MCP 配置。在 T3 Code 的 **Settings → Tools** 中添加以下两个 server。
 
 | 参数 | 值 |
 |---|---|
@@ -113,7 +113,19 @@ MCP 统一由 T3 Code 注入，本仓库不为任何其他 agent 写 MCP 配置�
 }
 ```
 
-Claude Code 会话已经通过 `settings.template.json` 加载 `snows-index`。如果在 T3 中全局添加同名 server，可以在不需要的项目里关闭其中一个，避免重复。
+由 T3 Code 启动的 Claude Code 会话不加载 `settings.json` 里的 `mcpServers`（2026-12-30 实测），所以在 T3 下 Claude 和其他 agent 一样，两个 server 都来自这里的注入。
+
+## 共享记忆（snows-memory）
+
+| 参数 | 值 |
+|---|---|
+| name | `snows-memory` |
+| transport | stdio |
+| command | `node` |
+| args | `D:/Quant/SnowsHarness/hooks/memory-mcp.mjs`（换机器时改为仓库中该文件的绝对路径） |
+| env | 无。调试时可加 `SNOWS_MEMORY_DEBUG=1` |
+
+它读写 Claude Code 的原生记忆目录（`~/.claude/projects/<项目>/memory/`），项目按 git 主检出定位：T3 worktree 里的会话与主检出共享同一份记忆。`memory_recall` / `memory_save` 对四个 agent 可用；`memory_save` 拒绝密钥形态的内容，每个项目最多 60 条。规则中的指引由 portable manifest 的 rewrites 注入生成副本，`rules/` 原文保持 Claude 专属措辞不变。设计见 `docs/superpowers/specs/2026-12-30-shared-memory-design.md`。
 
 ## Hooks 与 Permissions
 
@@ -173,16 +185,14 @@ npm run settle:last       # 查看最近一次 settle 结果
 
 ## Skills 来源
 
-- 从 `zcode-plugin/skills/` 复制：`code-review-checklist`、`memory-palace`、`performance-guidelines`、`testing-guidelines`。原目录保留。
+- 从 `zcode-plugin/skills/` 复制：`code-review-checklist`、`performance-guidelines`、`testing-guidelines`。原目录保留。`memory-palace` 已删除：共享记忆改由 `snows-memory` MCP 提供（见上文 MCP 一节）。
 - 从 `commands/` 转换：`review-changes`（原 `review`，改名以避开 Grok Build 内置的 `/review`）、`build-fix`、`plan-project`、`commit-push-pr`、`health-check`。
 - 未转换：`harness-check`、`context-audit`、`memory`、`index`，它们依赖 `~/.claude/` 或 Claude Code hooks。
 
 ## 后续事项
 
 - `zcode-plugin/skills` 与 `skills/` 去重，改为由构建复制。
-- `skills/memory-palace` 仍是 ZCode 版本的说明和路径，需要改成通用写法。
 - 在各 agent 的 hooks 适配器中拦截 `git commit --no-verify`、`git commit -n` 和改写 `core.hooksPath` 的命令。
 - `agents/*.md` 转换为各 agent 的 subagent 格式。
 - `action-guard` / `secret-detect` 移植到 Antigravity / Cursor hooks。
-- MCP 接入 T3 后，考虑把 `rules/code-indexing.md` 加入 portable manifest。
 - 把多 agent 部署接入 `gates:release`。

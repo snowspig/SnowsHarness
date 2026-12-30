@@ -6,11 +6,16 @@
 // Remove when agents share one native cross-session memory service.
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { MAX_CONTENT, TYPES, memoryRecall, memorySave } from "./memory-store.mjs";
+import { MAX_CONTENT, TYPES, memoryRecall, memorySave, resolveProjectRoot } from "./memory-store.mjs";
 
 const SERVER_NAME = "snows-memory";
 const SERVER_VERSION = "1.0.0";
 const PROTOCOL_VERSION = "2024-11-05";
+
+// Resolved once at startup. A linked worktree maps to its main checkout, so
+// every worktree of a repository shares one memory; the tools must use this
+// and never the raw cwd.
+const PROJECT_ROOT = resolveProjectRoot(process.cwd());
 
 const TOOL_DEFS = [
   {
@@ -57,8 +62,8 @@ const TOOL_DEFS = [
 ];
 
 const TOOL_HANDLERS = {
-  memory_recall: (args) => memoryRecall({ projectRoot: process.cwd(), query: args.query }),
-  memory_save: (args) => memorySave({ projectRoot: process.cwd(), ...args }),
+  memory_recall: (args) => memoryRecall({ projectRoot: PROJECT_ROOT, query: args.query }),
+  memory_save: (args) => memorySave({ projectRoot: PROJECT_ROOT, ...args }),
 };
 
 function sendResponse(id, result) {

@@ -47,9 +47,7 @@ test("a non-git directory is its own project", (t) => {
   assert.equal(resolveProjectRoot(dir), path.resolve(dir));
 });
 
-// Acceptance finding 2026-12-30: in some agents' MCP launch environments
-// (observed with Antigravity) no git binary is reachable, so resolution must
-// read .git directly instead of spawning git.
+// Resolution reads .git directly: it must work with no git binary reachable.
 test("resolveProjectRoot works without git on PATH and from a worktree subdirectory", (t) => {
   const { root, git, write, commit } = makeRepo(t);
   write("sub/dir/file.txt", "x\n");
@@ -192,4 +190,43 @@ test("the MCP server serves save and recall over stdio JSON-RPC", (t) => {
   assert.equal(replies.get(5).result.isError, true);
   assert.equal(replies.get(6).error.code, -32601);
   assert.ok(fs.existsSync(path.join(memoryDirFor(project, { home }), "e2e-fact.md")));
+});
+
+// Acceptance finding 2026-12-30: the tools must use the project resolved from
+// the cwd (a linked worktree maps to the main checkout), not the cwd itself.
+// The earlier e2e ran with cwd == project, where the two coincide, so only
+// this worktree end-to-end run catches a resolver that is never wired in.
+test("the server maps a linked worktree to the main checkout's memory", (t) => {
+  const home = tmp(t, "mem-home-");
+  const { root, git } = makeRepo(t);
+  const wt = `${root}-wt3`;
+  git("worktree", "add", wt, "-b", "feature3");
+  t.after(() => fs.rmSync(wt, { recursive: true, force: true }));
+  // Seed the main checkout's store the way an earlier session would have.
+  const dir = path.join(home, ".claude", "projects", projectSlug(root), "memory");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "main-only.md"),
+    '---\nname: main-only\ndescription: "saved from the main checkout"\nmetadata:\n  type: project\n---\nmain checkout fact\n',
+  );
+  const r = spawnSync(process.execPath, [SERVER], {
+    input: rpc([
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_recall", arguments: { query: "main" } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "memory_save", arguments: { name: "from-worktree", description: "saved from a worktree", type: "project", content: "worktree fact" } } },
+    ]),
+    encoding: "utf8",
+    cwd: wt,
+    timeout: 30000,
+    env: { ...childEnv(), HOME: home, USERPROFILE: home },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const replies = new Map(
+    r.stdout.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((m) => m.id !== undefined && m.id !== null).map((m) => [m.id, m]),
+  );
+  assert.match(replies.get(2).result.content[0].text, /main checkout fact/);
+  assert.equal(replies.get(3).result.isError, false);
+  assert.ok(fs.existsSync(path.join(dir, "from-worktree.md")), "saved into the main checkout's store");
+  assert.ok(!fs.existsSync(path.join(home, ".claude", "projects", projectSlug(wt))), "no separate store for the worktree");
 });

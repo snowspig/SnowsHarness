@@ -47,9 +47,8 @@ function mainCheckoutOf(root) {
 }
 
 // The main checkout, not the cwd: T3 worktrees live outside the repo and must
-// share the main checkout's memory. Reads .git directly and never spawns git:
-// some agents start MCP servers in an environment where no git binary is
-// reachable, and a failed lookup would silently split the memory by worktree.
+// share the main checkout's memory. Reads .git directly, so resolution needs
+// nothing outside the filesystem (no git binary, no environment).
 export function resolveProjectRoot(cwd) {
   const start = path.resolve(cwd);
   let dir = start;

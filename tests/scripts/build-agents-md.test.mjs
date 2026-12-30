@@ -103,7 +103,24 @@ test("the repo manifest builds and leaves out Claude-only rules", () => {
   assert.ok(files.includes("common/coding-style.md"));
   assert.ok(files.includes("python/patterns.md"));
   assert.ok(files.includes("frontend/patterns.md"));
-  for (const f of ["common/memory-palace.md", "harness-quality.md", "code-indexing.md"]) {
+  assert.ok(files.includes("code-indexing.md"));
+  for (const f of ["common/memory-palace.md", "harness-quality.md"]) {
     assert.ok(!files.includes(f), f);
+  }
+});
+
+test("the portable copy exposes the shared memory and code index tools", () => {
+  const { content } = buildAgentsMd();
+  for (const tool of ["memory_recall", "memory_save", "code_search", "code_explore", "code_callers", "code_impact"]) {
+    assert.ok(content.includes(tool), tool);
+  }
+  assert.doesNotMatch(content, /~\/\.claude|\.claude\//);
+});
+
+test("every manifest rewrite anchor still exists in its source rule", () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL("../../portable/manifest.json", import.meta.url), "utf8"));
+  for (const r of manifest.rewrites ?? []) {
+    const source = fs.readFileSync(new URL(`../../rules/${r.file}`, import.meta.url), "utf8");
+    assert.ok(source.includes(r.from), `rewrite anchor missing from rules/${r.file}: ${JSON.stringify(r.from)}`);
   }
 });

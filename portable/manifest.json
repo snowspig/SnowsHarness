@@ -1,6 +1,7 @@
 {
   "description": "Selects which rules/ files make up the portable global AGENTS.md. Paths are relative to rules/. A 'dir/*.md' entry picks up every markdown file directly in that directory.",
   "include": [
+    { "path": "code-indexing.md" },
     { "path": "common/*.md" },
     {
       "path": "python/*.md",
@@ -13,14 +14,17 @@
   ],
   "exclude": [
     "common/memory-palace.md",
-    "harness-quality.md",
-    "code-indexing.md"
+    "harness-quality.md"
   ],
   "rewriteNote": "Rewrites only the generated copy, in order. rules/ keeps its Claude Code wording.",
   "rewrites": [
     { "file": "common/collaboration.md", "from": ".claude/plan.md", "to": "a progress file under docs/" },
     { "file": "common/collaboration.md", "from": "/compact", "to": "context compaction" },
     { "file": "common/collaboration.md", "from": "(via `/init`, `/plan-project`, or manual)", "to": "(via the plan-project skill, another setup workflow, or manual)" },
-    { "file": "common/collaboration.md", "from": "CLAUDE.md", "to": "AGENTS.md" }
+    { "file": "common/collaboration.md", "from": "CLAUDE.md", "to": "AGENTS.md" },
+    { "file": "code-indexing.md", "from": "When `.snows-index/` exists, a pre-indexed knowledge graph is available.", "to": "When the `code_search` tool is available, a pre-indexed knowledge graph is at hand." },
+    { "file": "code-indexing.md", "from": "run `node ~/.claude/hooks/code-index-init.js` to rebuild.", "to": "fall back to grep and file reads; the index is rebuilt from the SnowsHarness checkout, not by you." },
+    { "file": "common/collaboration.md", "from": "or memory immediately", "to": "or memory immediately (through `memory_save` when that tool is available)" },
+    { "file": "common/collaboration.md", "from": "Before starting complex work, write current progress", "to": "Before starting complex work, call `memory_recall` when that tool is available, then write current progress" }
   ]
 }
